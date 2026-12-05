@@ -1,0 +1,43 @@
+{% extends 'base.html' %}
+
+{% block title %}{{ page_title }}{% endblock %}
+
+{% block content %}
+<div class="container py-4">
+    <a href="{% if course.owner_scope == 'school' %}{% url 'lms:course_detail' course.pk %}{% else %}{% url 'lms:open_course_detail' course.pk %}{% endif %}" class="text-decoration-none">&larr; Back to course</a>
+    <div class="card shadow-sm mt-3">
+        <div class="card-body">
+            <h1 class="h3 mb-3">{{ page_title }}</h1>
+            <form method="post" enctype="multipart/form-data">
+                {% csrf_token %}
+                {% for field in form %}
+                    <div class="mb-3">
+                        <label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}</label>
+                        {{ field }}
+                        {% if field.name == 'meeting_mode' %}
+                            <div class="form-text">The Daarul virtual classroom embeds a Jitsi server configured for this portal. Choose external only when using a separate meeting link.</div>
+                        {% endif %}
+                        {% if field.help_text %}<div class="form-text">{{ field.help_text }}</div>{% endif %}
+                        {% for error in field.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
+                    </div>
+                {% endfor %}
+                {% for error in form.non_field_errors %}<div class="alert alert-danger">{{ error }}</div>{% endfor %}
+                <button class="btn btn-primary" type="submit">Save</button>
+            </form>
+        </div>
+    </div>
+</div>
+<script>
+    (() => {
+        const mode = document.getElementById('id_meeting_mode');
+        const joinUrl = document.getElementById('id_join_url');
+        if (!mode || !joinUrl) return;
+        const fieldWrapper = joinUrl.closest('.mb-3');
+        const updateJoinUrlVisibility = () => {
+            fieldWrapper.hidden = mode.value !== 'external';
+        };
+        mode.addEventListener('change', updateJoinUrlVisibility);
+        updateJoinUrlVisibility();
+    })();
+</script>
+{% endblock %}

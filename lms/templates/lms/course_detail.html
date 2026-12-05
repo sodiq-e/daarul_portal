@@ -1,0 +1,46 @@
+{% extends 'base.html' %}
+
+{% block title %}{{ course.display_title }}{% endblock %}
+
+{% block content %}
+<div class="container py-4">
+    <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-4">
+        <div>
+            <a class="text-decoration-none" href="{% url 'lms:course_list' %}">&larr; My courses</a>
+            <h1 class="h2 mt-2 mb-1">{{ course.display_title }}</h1>
+            <p class="text-muted mb-0">{{ course.class_subject.school_class }} · {{ course.class_subject.subject }} · {{ course.term.display_name }} {{ course.term.academic_year }}</p>
+        </div>
+        {% if edit_url %}
+            <a class="btn btn-outline-primary" href="{{ edit_url }}">Edit offering</a>
+        {% endif %}
+    </div>
+
+    {% if course.description %}
+        <div class="card shadow-sm mb-3">
+            <div class="card-body">
+                <h2 class="h5">Course description</h2>
+                <p class="mb-0">{{ course.description|linebreaksbr }}</p>
+            </div>
+        </div>
+    {% endif %}
+
+    <div class="card shadow-sm mb-3">
+        <div class="card-body">
+            <h2 class="h5">Course information</h2>
+            <p class="mb-1"><strong>Class:</strong> {{ course.class_subject.school_class }}</p>
+            <p class="mb-1"><strong>Subject:</strong> {{ course.class_subject.subject }}</p>
+            <p class="mb-1"><strong>Term:</strong> {{ course.term.display_name }} ({{ course.term.academic_year }})</p>
+            <p class="mb-0"><strong>Active students in class:</strong> {{ class_student_count }}</p>
+            <p class="mt-2 mb-0"><strong>Assigned teachers:</strong>
+                {% for assignment in assigned_teachers %}
+                    {{ assignment.teacher.user.get_full_name|default:assignment.teacher.user.username }}{% if not forloop.last %}, {% endif %}
+                {% empty %}
+                    No active teacher assignment
+                {% endfor %}
+            </p>
+        </div>
+    </div>
+
+    {% include 'lms/course_content_sections.html' %}
+</div>
+{% endblock %}

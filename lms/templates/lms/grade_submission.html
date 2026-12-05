@@ -1,0 +1,27 @@
+{% extends 'base.html' %}
+
+{% block title %}Grade submission{% endblock %}
+
+{% block content %}
+<div class="container py-4">
+    <a href="{% url 'lms:assignment_detail' course.pk submission.assignment_id %}">&larr; Back to submissions</a>
+    <h1 class="h2 mt-3">Grade {{ submission.user.get_full_name|default:submission.user.username }}</h1>
+    <div class="card mb-4"><div class="card-body">
+        <h2 class="h5">{{ submission.assignment.title }}</h2>
+        {{ submission.answer_text|linebreaks }}
+        {% if submission.external_url %}<a href="{{ submission.external_url }}" target="_blank" rel="noopener noreferrer">Open external work</a>{% endif %}
+    </div></div>
+    <form method="post" class="card"><div class="card-body">
+        {% csrf_token %}
+        {% for field in form %}
+            <div class="mb-3">
+                <label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}</label>
+                {{ field }}
+                {% for error in field.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
+            </div>
+        {% endfor %}
+        {% for error in form.non_field_errors %}<div class="alert alert-danger">{{ error }}</div>{% endfor %}
+        <button class="btn btn-primary" type="submit">Save grade and feedback</button>
+    </div></form>
+</div>
+{% endblock %}

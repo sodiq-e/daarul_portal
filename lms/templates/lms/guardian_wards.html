@@ -1,0 +1,32 @@
+{% extends 'base.html' %}
+
+{% block title %}Guardian access{% endblock %}
+
+{% block content %}
+<div class="container py-4">
+    <h1 class="h2">Ward portal access</h1>
+    <p class="text-muted">Access is linked to the guardian email registered by the school and requires email verification plus school approval. This does not create a new portal role.</p>
+    <a class="btn btn-primary mb-4" href="{% url 'lms:guardian_access_request' %}">Request access to a ward</a>
+    <h2 class="h4">Approved wards</h2>
+    <div class="list-group mb-4">
+        {% for grant in grants %}
+            <div class="list-group-item d-flex justify-content-between align-items-center">
+                <div><strong>{{ grant.student.full_name }}</strong><br><small class="text-muted">{{ grant.student.admission_no }} · {{ grant.student.student_class|default:'Class not assigned' }}</small></div>
+                <form method="post" action="{% url 'lms:guardian_select_ward' grant.student_id %}">
+                    {% csrf_token %}<button class="btn btn-outline-primary" type="submit">Open student portal</button>
+                </form>
+            </div>
+        {% empty %}<div class="list-group-item text-muted">No approved wards are linked to this account.</div>{% endfor %}
+    </div>
+    <h2 class="h4">Your requests</h2>
+    <ul class="list-group">
+        {% for item in requests %}
+            <li class="list-group-item d-flex justify-content-between">
+                <span>{{ item.student.admission_no }} · {{ item.student.full_name }}</span>
+                <span class="badge text-bg-secondary">{{ item.get_status_display }}</span>
+                {% if item.status == 'pending' %}<a href="{% url 'lms:guardian_verify' item.pk %}">Verify email</a>{% endif %}
+            </li>
+        {% empty %}<li class="list-group-item text-muted">No requests yet.</li>{% endfor %}
+    </ul>
+</div>
+{% endblock %}

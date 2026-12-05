@@ -1,0 +1,22 @@
+{% extends 'base.html' %}
+
+{% block title %}Request ward access{% endblock %}
+
+{% block content %}
+<div class="container py-4">
+    <a href="{% url 'lms:guardian_wards' %}">&larr; Guardian access</a>
+    <div class="card shadow-sm mt-3"><div class="card-body">
+        <h1 class="h3">Request access to a ward</h1>
+        <p>The school must already have this account email on the student’s guardian record. A code will be sent to that registered address.</p>
+        <form method="post">{% csrf_token %}
+            {% for error in form.non_field_errors %}<div class="alert alert-danger">{{ error }}</div>{% endfor %}
+            <div class="mb-3">
+                <label class="form-label" for="{{ form.admission_no.id_for_label }}">{{ form.admission_no.label }}</label>
+                {{ form.admission_no }}
+                {% for error in form.admission_no.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
+            </div>
+            <button class="btn btn-primary" type="submit">Send verification code</button>
+        </form>
+    </div></div>
+</div>
+{% endblock %}

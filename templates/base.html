@@ -3904,6 +3904,76 @@
     {{ user.get_full_name|default:user.username }}
   </div>
 
+    {% if not request.tenant %}
+      <div class="menu-section">
+        <div class="menu-header active" data-menu-key="open-learning" onclick="toggleMenu(this)">
+          <span>OPEN LEARNING</span>
+          <span class="arrow">›</span>
+        </div>
+        <div class="menu-content">
+          <a href="{% url 'lms:marketplace' %}" data-tooltip="Course Marketplace">
+            <i class="fas fa-store"></i><span> Course Marketplace</span>
+          </a>
+          <a href="{% url 'lms:my_courses' %}" data-tooltip="My Open Courses">
+            <i class="fas fa-graduation-cap"></i><span> My Open Courses</span>
+          </a>
+          {% if user.independent_instructor_profile %}
+            <a href="{% url 'lms:instructor_dashboard' %}" data-tooltip="Instructor Dashboard">
+              <i class="fas fa-chalkboard-teacher"></i><span> Instructor Dashboard</span>
+            </a>
+          {% else %}
+            <a href="{% url 'lms:instructor_apply' %}" data-tooltip="Apply to Teach">
+              <i class="fas fa-chalkboard-teacher"></i><span> Apply to Teach</span>
+            </a>
+          {% endif %}
+          {% if user.is_superuser %}
+            <a href="{% url 'lms:platform_instructors' %}" data-tooltip="Instructor Review">
+              <i class="fas fa-user-check"></i><span> Instructor Review</span>
+            </a>
+          {% endif %}
+        </div>
+      </div>
+    {% else %}
+      <div class="menu-section">
+        <div class="menu-header active" data-menu-key="open-learning" onclick="toggleMenu(this)">
+          <span>OUTSIDE SCHOOL LEARNING</span>
+          <span class="arrow">›</span>
+        </div>
+        <div class="menu-content">
+          <a href="{% url 'lms:marketplace' %}" data-tooltip="Explore Open Learning">
+            <i class="fas fa-store"></i><span> Explore Open Learning</span>
+          </a>
+        </div>
+      </div>
+    {% endif %}
+    {% if request.tenant %}
+      <div class="menu-section">
+        <div class="menu-header active" data-menu-key="guardian-access" onclick="toggleMenu(this)">
+          <span>GUARDIAN ACCESS</span>
+          <span class="arrow">›</span>
+        </div>
+        <div class="menu-content">
+          <a href="{% url 'lms:guardian_wards' %}" data-tooltip="Ward Access">
+            <i class="fas fa-user-shield"></i><span> Ward Access</span>
+          </a>
+          {% if request.user.is_superuser or is_tenant_admin %}
+            <a href="{% url 'lms:guardian_review_queue' %}" data-tooltip="Guardian Review">
+              <i class="fas fa-user-check"></i><span> Guardian Review</span>
+            </a>
+          {% endif %}
+          {% if request.session.guardian_portal_student_id %}
+            <a href="{% url 'students:student_portal_dashboard' %}" data-tooltip="Ward Portal">
+              <i class="fas fa-user-graduate"></i><span> Current Ward Portal</span>
+            </a>
+            <form method="post" action="{% url 'lms:guardian_leave_ward' %}" style="padding: 8px 12px;">
+              {% csrf_token %}
+              <button type="submit" class="btn btn-sm btn-outline-light w-100">Leave Ward Portal</button>
+            </form>
+          {% endif %}
+        </div>
+      </div>
+    {% endif %}
+
     {% if is_platform_admin %}
       <div class="menu-section">
         <div class="menu-header active" data-menu-key="platform-admin" onclick="toggleMenu(this)">
@@ -3954,6 +4024,9 @@
           <a href="{% url 'school_classes:class_list' %}" data-tooltip="Classes & Subjects"
              class="{% if request.resolver_match.url_name == 'class_list' or request.resolver_match.url_name == 'class_detail' or request.resolver_match.url_name == 'class_subjects_list' %}active{% endif %}">
             <i class="fas fa-book-open"></i><span> Classes & Subjects</span>
+          </a>
+          <a href="{% url 'lms:course_manage' %}" data-tooltip="Learning Management">
+            <i class="fas fa-graduation-cap"></i><span> Learning Management</span>
           </a>
           <a href="{% url 'admin_exam_paper_list' %}" data-tooltip="Exam Review"
              class="{% if request.resolver_match.url_name in 'admin_exam_paper_list admin_exam_paper_detail admin_exam_paper_action' %}active{% endif %}">
@@ -4045,6 +4118,11 @@
         <a href="{% url 'teachers:teacher_scheme_list' %}" data-tooltip="Schemes"
            class="{% if request.resolver_match.url_name == 'teacher_scheme_list' %}active{% endif %}">
           <i class="fas fa-book"></i><span> Scheme of Work</span>
+        </a>
+
+        <a href="{% url 'lms:course_list' %}" data-tooltip="My Courses"
+           class="{% if request.resolver_match.app_name == 'lms' %}active{% endif %}">
+          <i class="fas fa-graduation-cap"></i><span> My Courses</span>
         </a>
 
         <a href="{% url 'school_classes:class_list' %}" data-tooltip="Classes & Subjects"
@@ -4149,6 +4227,11 @@
         <a href="{% url 'student_cbt:dashboard' %}" data-tooltip="CBT Exams"
            class="{% if request.resolver_match.app_name == 'student_cbt' %}active{% endif %}">
           <i class="fas fa-laptop-code"></i><span> CBT Exams</span>
+        </a>
+
+        <a href="{% url 'lms:course_list' %}" data-tooltip="My Courses"
+           class="{% if request.resolver_match.app_name == 'lms' %}active{% endif %}">
+          <i class="fas fa-graduation-cap"></i><span> My Courses</span>
         </a>
 
         <a href="{% url 'students:student_portal_fees' %}" data-tooltip="Fees"
@@ -4260,6 +4343,12 @@
 
       <a href="{% url 'signup' %}" data-tooltip="Sign Up">
         <i class="fas fa-user-plus"></i><span> Create Account</span>
+      </a>
+      <a href="{% url 'lms:marketplace' %}" data-tooltip="Open Learning">
+        <i class="fas fa-graduation-cap"></i><span> Open Learning</span>
+      </a>
+      <a href="{% url 'lms:independent_signup' %}" data-tooltip="Learner Account">
+        <i class="fas fa-book-reader"></i><span> Join as Learner</span>
       </a>
     </div>
   </div>

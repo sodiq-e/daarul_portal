@@ -9,6 +9,11 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 SECRET_KEY = 'django-insecure-9x4k8f2z3y!temporary-safe-key-change-me'
 DEBUG = os.environ.get('DEBUG', 'False') == 'True'
 TENANT_BASE_DOMAIN = os.environ.get('TENANT_BASE_DOMAIN', 'localhost').strip().lower().strip('.')
+PLATFORM_ROOT_HOST = os.environ.get('PLATFORM_ROOT_HOST', '').strip().lower().strip('.')
+if not PLATFORM_ROOT_HOST:
+    PLATFORM_ROOT_HOST = TENANT_BASE_DOMAIN
+if PLATFORM_ROOT_HOST == 'localhost' and not DEBUG:
+    PLATFORM_ROOT_HOST = 'daarulbayaan.pythonanywhere.com'
 ALLOWED_HOSTS = [
     "127.0.0.1",
     "localhost",
@@ -16,6 +21,7 @@ ALLOWED_HOSTS = [
     "daarul-portal.onrender.com",
     "daarulbayaan.pythonanywhere.com",
     TENANT_BASE_DOMAIN,
+    PLATFORM_ROOT_HOST,
     f'.{TENANT_BASE_DOMAIN}',
     "https://pythonanywhere.com",
 ]
@@ -49,6 +55,7 @@ INSTALLED_APPS = [
     'pages',
     'cbt.apps.CbtConfig',
     'timetable.apps.TimetableConfig',
+    'lms.apps.LmsConfig',
 ]
 
 
@@ -119,6 +126,24 @@ LOGIN_URL = 'login'
 
 import os
 #import cloudinary
+
+LMS_COURSE_BUCKET_NAME = os.environ.get('LMS_COURSE_BUCKET_NAME', '')
+LMS_COURSE_STORAGE_ACCESS_KEY_ID = os.environ.get('LMS_COURSE_STORAGE_ACCESS_KEY_ID', '')
+LMS_COURSE_STORAGE_SECRET_ACCESS_KEY = os.environ.get('LMS_COURSE_STORAGE_SECRET_ACCESS_KEY', '')
+LMS_COURSE_STORAGE_REGION = os.environ.get('LMS_COURSE_STORAGE_REGION', '')
+LMS_COURSE_STORAGE_ENDPOINT_URL = os.environ.get('LMS_COURSE_STORAGE_ENDPOINT_URL', '')
+LMS_COURSE_STORAGE_CONFIGURED = bool(
+    LMS_COURSE_BUCKET_NAME
+    and LMS_COURSE_STORAGE_ACCESS_KEY_ID
+    and LMS_COURSE_STORAGE_SECRET_ACCESS_KEY
+)
+LMS_COURSE_FILE_MAX_SIZE_MB = int(os.environ.get('LMS_COURSE_FILE_MAX_SIZE_MB', '100'))
+LMS_JITSI_DOMAIN = os.environ.get('LMS_JITSI_DOMAIN', '').strip()
+LMS_JITSI_APP_ID = os.environ.get('LMS_JITSI_APP_ID', '').strip()
+LMS_JITSI_APP_SECRET = os.environ.get('LMS_JITSI_APP_SECRET', '')
+LMS_JITSI_CONFIGURED = bool(
+    LMS_JITSI_DOMAIN and LMS_JITSI_APP_ID and LMS_JITSI_APP_SECRET
+)
 
 MEDIA_URL = '/media/'
 MEDIA_ROOT = BASE_DIR / 'media'

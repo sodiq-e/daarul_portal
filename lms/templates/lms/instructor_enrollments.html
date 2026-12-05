@@ -1,0 +1,40 @@
+{% extends 'base.html' %}
+
+{% block title %}Course Enrolments{% endblock %}
+
+{% block content %}
+<div class="container py-4">
+    <a class="text-decoration-none" href="{% url 'lms:instructor_dashboard' %}">&larr; Instructor dashboard</a>
+    <h1 class="h2 mt-2">Enrolments: {{ course.display_title }}</h1>
+    {% if enrollments %}
+        <div class="table-responsive mt-4">
+            <table class="table table-hover align-middle">
+                <thead><tr><th>Learner</th><th>Status</th><th>Requested</th><th>Decision</th></tr></thead>
+                <tbody>
+                    {% for enrollment in enrollments %}
+                        <tr>
+                            <td>{{ enrollment.user.get_full_name|default:enrollment.user.username }}</td>
+                            <td>{{ enrollment.get_status_display }}</td>
+                            <td>{{ enrollment.enrolled_at|date:'M j, Y H:i' }}</td>
+                            <td>
+                                {% if enrollment.status == 'pending' %}
+                                    <form method="post" class="d-flex gap-2">
+                                        {% csrf_token %}
+                                        <input type="hidden" name="enrollment_id" value="{{ enrollment.pk }}">
+                                        <button class="btn btn-sm btn-success" name="action" value="approve" type="submit">Approve</button>
+                                        <button class="btn btn-sm btn-outline-danger" name="action" value="reject" type="submit">Reject</button>
+                                    </form>
+                                {% else %}
+                                    <span class="text-muted">—</span>
+                                {% endif %}
+                            </td>
+                        </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    {% else %}
+        <div class="alert alert-info mt-3">No enrolment requests or learners yet.</div>
+    {% endif %}
+</div>
+{% endblock %}

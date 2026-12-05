@@ -1,0 +1,30 @@
+{% extends 'base.html' %}
+
+{% block title %}{{ post.title }}{% endblock %}
+
+{% block content %}
+<div class="container py-4">
+    <a href="{% if course.owner_scope == 'school' %}{% url 'lms:course_detail' course.pk %}{% else %}{% url 'lms:open_course_detail' course.pk %}{% endif %}">&larr; Back to course</a>
+    <article class="card mt-3 mb-4"><div class="card-body">
+        <h1 class="h3">{{ post.title }}</h1>
+        <p class="text-muted">Discussion started by {{ post.author.get_full_name|default:post.author.username }} · {{ post.created_at }}</p>
+        {{ post.body|linebreaks }}
+    </div></article>
+    <h2 class="h4">Replies</h2>
+    {% for reply in replies %}
+        <div class="card mb-2"><div class="card-body">
+            <small class="text-muted">{{ reply.author.get_full_name|default:reply.author.username }} · {{ reply.created_at }}</small>
+            <div>{{ reply.body|linebreaksbr }}</div>
+        </div></div>
+    {% empty %}<p class="text-muted">No replies yet.</p>{% endfor %}
+    {% if not is_guardian %}
+        <form method="post" class="card mt-3"><div class="card-body">
+            {% csrf_token %}
+            <label class="form-label" for="{{ form.body.id_for_label }}">Add a reply</label>
+            {{ form.body }}
+            {% for error in form.body.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
+            <button class="btn btn-primary mt-2" type="submit">Post reply</button>
+        </div></form>
+    {% endif %}
+</div>
+{% endblock %}

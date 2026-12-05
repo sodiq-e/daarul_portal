@@ -1,0 +1,28 @@
+{% extends 'base.html' %}
+
+{% block title %}{{ quiz.title }}{% endblock %}
+
+{% block content %}
+<div class="container py-4">
+    <a href="{% url 'lms:quiz_detail' course.pk quiz.pk %}">&larr; Quiz overview</a>
+    <h1 class="h2 mt-3">{{ quiz.title }}</h1>
+    {% if quiz.duration_minutes %}<div class="alert alert-warning">Time limit: {{ quiz.duration_minutes }} minutes. Your work is submitted when you press the button below.</div>{% endif %}
+    <form method="post">
+        {% csrf_token %}
+        {% for question in questions %}
+            <fieldset class="card mb-3"><div class="card-body">
+                <legend class="h5">{{ forloop.counter }}. {{ question.prompt|linebreaksbr }} <small class="text-muted">({{ question.marks }} marks)</small></legend>
+                {% for option in question.options.all %}
+                    <div class="form-check">
+                        <input class="form-check-input" type="radio" name="question_{{ question.pk }}" id="option_{{ option.pk }}" value="{{ option.pk }}">
+                        <label class="form-check-label" for="option_{{ option.pk }}">{{ option.text }}</label>
+                    </div>
+                {% endfor %}
+            </div></fieldset>
+        {% empty %}
+            <div class="alert alert-warning">This quiz has no questions yet.</div>
+        {% endfor %}
+        {% if questions %}<button class="btn btn-primary" type="submit">Submit quiz</button>{% endif %}
+    </form>
+</div>
+{% endblock %}

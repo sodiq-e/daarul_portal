@@ -11,6 +11,7 @@ from django.contrib.auth.decorators import login_required
 from django.views.generic import FormView
 from django.contrib.auth.forms import AuthenticationForm
 from django.utils import timezone
+from django.utils.http import url_has_allowed_host_and_scheme
 from .forms import StudentSignUpForm, UserProfileForm
 from .models import Profile
 from settingsapp.tenant_utils import get_request_tenant, user_has_tenant_access, user_is_tenant_admin, ensure_user_tenant_membership
@@ -133,6 +134,21 @@ class CustomLoginView(FormView):
     def is_ajax(self):
         return self.request.headers.get('x-requested-with') == 'XMLHttpRequest'
 
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context['next'] = self.request.POST.get('next') or self.request.GET.get('next', '')
+        return context
+
+    def get_success_url(self):
+        redirect_to = self.request.POST.get('next') or self.request.GET.get('next')
+        if redirect_to and url_has_allowed_host_and_scheme(
+            redirect_to,
+            allowed_hosts={self.request.get_host()},
+            require_https=self.request.is_secure(),
+        ):
+            return redirect_to
+        return super().get_success_url()
+
     def json_success(self, message, redirect_url=None):
         data = {'success': True, 'message': message}
         if redirect_url:
@@ -157,29 +173,38 @@ class CustomLoginView(FormView):
                         return self.json_error([error_message])
                     return self.form_invalid(form)
 
-                try:
-                    profile = user.profile
-                    if profile.is_approved:
-                        login(self.request, user)
-                        messages.success(self.request, f'Welcome back, {user.username}!')
-                        if self.is_ajax():
-                            return self.json_success(
-                                f'Welcome back, {user.username}!',
-                                redirect_url=str(self.get_success_url())
-                            )
-                        return super().form_valid(form)
-                    else:
-                        error_message = 'Your account is pending admin approval. Please wait for an administrator to review and approve your registration.'
-                        messages.error(self.request, error_message)
-                        if self.is_ajax():
-                            return self.json_error([error_message])
-                        return self.form_invalid(form)
-                except Profile.DoesNotExist:
+                profile = getattr(user, 'profile', None)
+                profile_approved = bool(profile and profile.is_approved)
+                open_learning_approved = False
+                if tenant is None:
+                    from lms.models import OpenLearningAccount
+
+                    open_learning_approved = OpenLearningAccount.objects.filter(
+                        user=user,
+                        is_active=True,
+                    ).exists()
+
+                if profile_approved or open_learning_approved:
+                    login(self.request, user)
+                    messages.success(self.request, f'Welcome back, {user.username}!')
+                    if self.is_ajax():
+                        return self.json_success(
+                            f'Welcome back, {user.username}!',
+                            redirect_url=str(self.get_success_url())
+                        )
+                    return super().form_valid(form)
+
+                if profile is None:
                     error_message = 'Your profile is not set up properly. Please contact an administrator.'
                     messages.error(self.request, error_message)
                     if self.is_ajax():
                         return self.json_error([error_message])
                     return self.form_invalid(form)
+                error_message = 'Your account is pending admin approval. Please wait for an administrator to review and approve your registration.'
+                messages.error(self.request, error_message)
+                if self.is_ajax():
+                    return self.json_error([error_message])
+                return self.form_invalid(form)
             else:
                 error_message = 'Your account is inactive. Please contact an administrator.'
                 messages.error(self.request, error_message)

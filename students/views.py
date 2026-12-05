@@ -2,6 +2,7 @@ from decimal import Decimal
 
 from django.contrib import messages
 from django.urls import reverse_lazy
+from django.core.exceptions import PermissionDenied
 from django.utils import timezone
 from django.views.generic import ListView, DetailView, CreateView, UpdateView, DeleteView, TemplateView
 from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin
@@ -19,6 +20,7 @@ except ImportError:
     WEASYPRINT_AVAILABLE = False
 
 from .models import Student, StudentApplication, AdmissionFormField, AdmissionFormResponse
+from .portal_access import get_portal_student, is_guardian_portal_request
 from .forms import (
     StudentForm,
     StudentApplicationForm,
@@ -305,14 +307,36 @@ class StudentApplicationUpdateView(LoginRequiredMixin, UserPassesTestMixin, Upda
 
 # ==================== STUDENT PORTAL VIEWS ====================
 
-class StudentDashboardView(LoginRequiredMixin, TemplateView):
+class StudentPortalAccessMixin:
+    def dispatch(self, request, *args, **kwargs):
+        student = get_portal_student(request)
+        if student is None:
+            messages.error(request, 'You do not have access to a student portal.')
+            return redirect('home')
+        if (
+            is_guardian_portal_request(request, student)
+            and request.resolver_match.url_name == 'student_portal_contact_teacher'
+        ):
+            raise PermissionDenied('Guardian portal access is read-only.')
+        return super().dispatch(request, *args, **kwargs)
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        student = get_portal_student(self.request)
+        context['guardian_portal_access'] = is_guardian_portal_request(self.request, student)
+        return context
+
+
+class StudentDashboardView(LoginRequiredMixin, StudentPortalAccessMixin, TemplateView):
     """Student view their own profile and summary"""
     template_name = 'students/portal/student_dashboard.html'
     
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         try:
-            student = self.request.user.student_profile
+            student = get_portal_student(self.request)
+            if student is None:
+                raise Student.DoesNotExist
             context['student'] = student
             context['invoices'] = student.invoices.all().order_by('-issued_date')
             context['pending_invoices'] = student.invoices.filter(status='pending').count()
@@ -323,12 +347,15 @@ class StudentDashboardView(LoginRequiredMixin, TemplateView):
                 from cbt.models import CBTExam, CBTStudentAttempt
                 now = timezone.now()
                 student_class = getattr(student, 'student_class', None)
-                context['active_attempts'] = CBTStudentAttempt.objects.filter(
-                    student=self.request.user,
+                student_attempts = (
+                    CBTStudentAttempt.objects.filter(student=student.user)
+                    if student.user_id
+                    else CBTStudentAttempt.objects.none()
+                )
+                context['active_attempts'] = student_attempts.filter(
                     is_submitted=False
                 ).select_related('exam').order_by('-started_at')
-                context['recent_cbt_results'] = CBTStudentAttempt.objects.filter(
-                    student=self.request.user,
+                context['recent_cbt_results'] = student_attempts.filter(
                     is_submitted=True
                 ).select_related('exam').order_by('-completed_at')[:5]
                 if student_class:
@@ -349,30 +376,17 @@ class StudentDashboardView(LoginRequiredMixin, TemplateView):
             context['student'] = None
         return context
     
-    def dispatch(self, request, *args, **kwargs):
-        if not hasattr(request.user, 'student_profile'):
-            messages.error(request, 'You do not have a student profile linked to your account.')
-            return redirect('home')
-        return super().dispatch(request, *args, **kwargs)
-
-
-class StudentProfileDetailView(LoginRequiredMixin, DetailView):
+class StudentProfileDetailView(LoginRequiredMixin, StudentPortalAccessMixin, DetailView):
     """Student view their full profile"""
     model = Student
     template_name = 'students/portal/student_profile.html'
     context_object_name = 'student'
     
     def get_object(self):
-        return self.request.user.student_profile
-    
-    def dispatch(self, request, *args, **kwargs):
-        if not hasattr(request.user, 'student_profile'):
-            messages.error(request, 'You do not have a student profile.')
-            return redirect('home')
-        return super().dispatch(request, *args, **kwargs)
+        return get_portal_student(self.request)
 
 
-class StudentResultsView(LoginRequiredMixin, TemplateView):
+class StudentResultsView(LoginRequiredMixin, StudentPortalAccessMixin, TemplateView):
     """Student view their academic results"""
     template_name = 'students/portal/student_results.html'
     
@@ -380,7 +394,9 @@ class StudentResultsView(LoginRequiredMixin, TemplateView):
         context = super().get_context_data(**kwargs)
         try:
             from results.models import StudentResult
-            student = self.request.user.student_profile
+            student = get_portal_student(self.request)
+            if student is None:
+                raise Student.DoesNotExist
             academic_session = self.request.GET.get('academic_session', '').strip()
             term_id = self.request.GET.get('term', '').strip()
 
@@ -486,7 +502,7 @@ class StudentResultsView(LoginRequiredMixin, TemplateView):
         return context
 
 
-class StudentFeesView(LoginRequiredMixin, TemplateView):
+class StudentFeesView(LoginRequiredMixin, StudentPortalAccessMixin, TemplateView):
     """Student view their fee/invoice records"""
     template_name = 'students/portal/student_fees.html'
     
@@ -494,7 +510,9 @@ class StudentFeesView(LoginRequiredMixin, TemplateView):
         context = super().get_context_data(**kwargs)
         try:
             from payroll.models import StudentPayment
-            student = self.request.user.student_profile
+            student = get_portal_student(self.request)
+            if student is None:
+                raise Student.DoesNotExist
             academic_session = self.request.GET.get('academic_session', '').strip()
             term_id = self.request.GET.get('term', '').strip()
 
@@ -547,7 +565,7 @@ class StudentFeesView(LoginRequiredMixin, TemplateView):
         return context
 
 
-class StudentDownloadReportCardView(LoginRequiredMixin, TemplateView):
+class StudentDownloadReportCardView(LoginRequiredMixin, StudentPortalAccessMixin, TemplateView):
     """Student download their report card as PDF"""
     template_name = 'students/portal/download_report_card.html'
     
@@ -555,7 +573,9 @@ class StudentDownloadReportCardView(LoginRequiredMixin, TemplateView):
         context = super().get_context_data(**kwargs)
         try:
             from results.models import TermResult
-            student = self.request.user.student_profile
+            student = get_portal_student(self.request)
+            if student is None:
+                raise Student.DoesNotExist
             academic_session = self.request.GET.get('academic_session', '').strip()
             term_id = self.request.GET.get('term', '').strip()
 
@@ -693,14 +713,16 @@ class StudentDownloadReportCardView(LoginRequiredMixin, TemplateView):
         return super().get(request, *args, **kwargs)
 
 
-class StudentClassTimetableView(LoginRequiredMixin, TemplateView):
+class StudentClassTimetableView(LoginRequiredMixin, StudentPortalAccessMixin, TemplateView):
     """Student view their class timetable"""
     template_name = 'students/portal/class_timetable.html'
     
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         try:
-            student = self.request.user.student_profile
+            student = get_portal_student(self.request)
+            if student is None:
+                raise Student.DoesNotExist
             context['student'] = student
             context['class'] = student.student_class
             
@@ -719,7 +741,7 @@ class StudentClassTimetableView(LoginRequiredMixin, TemplateView):
         return context
 
 
-class StudentClassAnnouncementsView(LoginRequiredMixin, TemplateView):
+class StudentClassAnnouncementsView(LoginRequiredMixin, StudentPortalAccessMixin, TemplateView):
     """Student view class announcements"""
     template_name = 'students/portal/class_announcements.html'
     
@@ -727,7 +749,9 @@ class StudentClassAnnouncementsView(LoginRequiredMixin, TemplateView):
         context = super().get_context_data(**kwargs)
         try:
             from announcements.models import Announcement
-            student = self.request.user.student_profile
+            student = get_portal_student(self.request)
+            if student is None:
+                raise Student.DoesNotExist
             context['student'] = student
             
             # Get announcements for the student's class
@@ -744,7 +768,7 @@ class StudentClassAnnouncementsView(LoginRequiredMixin, TemplateView):
         return context
 
 
-class StudentAttendanceView(LoginRequiredMixin, TemplateView):
+class StudentAttendanceView(LoginRequiredMixin, StudentPortalAccessMixin, TemplateView):
     """Student view their own attendance records"""
     template_name = 'students/portal/student_attendance.html'
     
@@ -752,7 +776,9 @@ class StudentAttendanceView(LoginRequiredMixin, TemplateView):
         context = super().get_context_data(**kwargs)
         try:
             from attendance.models import AttendanceRecord
-            student = self.request.user.student_profile
+            student = get_portal_student(self.request)
+            if student is None:
+                raise Student.DoesNotExist
             context['student'] = student
             
             # Get attendance records for this student
@@ -781,7 +807,7 @@ class StudentAttendanceView(LoginRequiredMixin, TemplateView):
         return context
 
 
-class StudentContactTeacherView(LoginRequiredMixin, TemplateView):
+class StudentContactTeacherView(LoginRequiredMixin, StudentPortalAccessMixin, TemplateView):
     """Student contact teachers through portal messages"""
     template_name = 'students/portal/contact_teacher.html'
     
@@ -789,7 +815,9 @@ class StudentContactTeacherView(LoginRequiredMixin, TemplateView):
         context = super().get_context_data(**kwargs)
         try:
             from school_classes.models import ClassTeacher
-            student = self.request.user.student_profile
+            student = get_portal_student(self.request)
+            if student is None:
+                raise Student.DoesNotExist
             context['student'] = student
             
             # Get teachers for the student's class

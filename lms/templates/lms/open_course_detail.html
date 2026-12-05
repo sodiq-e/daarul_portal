@@ -1,0 +1,49 @@
+{% extends 'base.html' %}
+
+{% block title %}{{ course.display_title }}{% endblock %}
+
+{% block content %}
+<div class="container py-4">
+    <a class="text-decoration-none" href="{% url 'lms:marketplace' %}">&larr; Course marketplace</a>
+    <div class="card shadow-sm mt-3">
+        <div class="card-body p-4">
+            {% if course.category %}<span class="badge text-bg-light mb-2">{{ course.category }}</span>{% endif %}
+            <h1 class="h2">{{ course.display_title }}</h1>
+            <p class="text-muted">Instructor:
+                {{ course.independent_instructor.user.get_full_name|default:course.independent_instructor.user.username }}
+            </p>
+            {% if course.independent_instructor.bio %}
+                <p class="small">{{ course.independent_instructor.bio|linebreaksbr }}</p>
+            {% endif %}
+            {% if course.description %}
+                <div class="mt-4">{{ course.description|linebreaksbr }}</div>
+            {% endif %}
+            <hr>
+            {% if access_role == 'instructor' %}
+                <div class="alert alert-info mb-0">You are managing this course as its instructor.</div>
+            {% elif enrollment and enrollment.status == 'active' %}
+                <div class="alert alert-success mb-0">You are enrolled in this course.</div>
+            {% elif enrollment and enrollment.status == 'pending' %}
+                <div class="alert alert-info mb-0">Your enrolment request is waiting for instructor approval.</div>
+            {% elif enrollment and enrollment.status == 'rejected' %}
+                <div class="alert alert-warning mb-0">Your enrolment request was not approved.</div>
+            {% elif can_enroll %}
+                <form method="post" action="{% url 'lms:enroll_in_open_course' course.pk %}">
+                    {% csrf_token %}
+                    <button class="btn btn-primary" type="submit">
+                        {% if course.enrollment_policy == 'approval' %}Request enrolment{% else %}Enrol in course{% endif %}
+                    </button>
+                </form>
+            {% elif request.user.is_authenticated %}
+                <p class="mb-0 text-muted">Sign in to your open-learning account to enrol.</p>
+            {% else %}
+                <a class="btn btn-primary" href="{% url 'lms:independent_signup' %}">Create a learner account to enrol</a>
+                <a class="btn btn-link" href="{% url 'login' %}">Already have an account?</a>
+            {% endif %}
+        </div>
+    </div>
+    {% if can_view_content %}
+        {% include 'lms/course_content_sections.html' %}
+    {% endif %}
+</div>
+{% endblock %}

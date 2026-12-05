@@ -51,6 +51,7 @@ urlpatterns = [
     path('payroll/', include('payroll.urls')),
     path('cbt/', include('cbt.urls')),
     path('timetable/', include('timetable.urls')),
+    path('lms/', include('lms.urls')),
     path('', include('pages.urls')),
     path('teachers/', include((teacher_urlpatterns, 'teachers'))),
 

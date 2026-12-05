@@ -1,0 +1,21 @@
+{% extends 'base.html' %}
+
+{% block title %}Verify guardian email{% endblock %}
+
+{% block content %}
+<div class="container py-4">
+    <div class="card shadow-sm"><div class="card-body">
+        <h1 class="h3">Verify guardian email</h1>
+        <p>A six-digit code was sent to the guardian email already stored on the student record. The code expires after 10 minutes.</p>
+        <form method="post">{% csrf_token %}
+            <div class="mb-3">
+                <label class="form-label" for="{{ form.code.id_for_label }}">{{ form.code.label }}</label>
+                {{ form.code }}
+                {% for error in form.code.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
+            </div>
+            {% for error in form.non_field_errors %}<div class="alert alert-danger">{{ error }}</div>{% endfor %}
+            <button class="btn btn-primary" type="submit">Verify</button>
+        </form>
+    </div></div>
+</div>
+{% endblock %}

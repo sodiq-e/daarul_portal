@@ -1,0 +1,82 @@
+{% extends 'base.html' %}
+
+{% block title %}Join {{ live_class.title }}{% endblock %}
+
+{% block content %}
+<div class="container py-4">
+    <div class="card shadow-sm"><div class="card-body">
+        <h1 class="h3">{{ live_class.title }}</h1>
+        {% if configuration_error %}
+            <div class="alert alert-warning">
+                <h2 class="h5">Daarul Virtual Classroom is unavailable</h2>
+                <p>{{ configuration_error }}</p>
+                <p class="mb-0">
+                    The in-portal classroom needs a separately configured Jitsi server.
+                    {% if is_manager %}
+                        You can <a href="{% url 'lms:live_class_edit' course.pk live_class.pk %}">edit this class</a>
+                        and provide an external HTTPS meeting link instead.
+                    {% endif %}
+                </p>
+            </div>
+        {% elif video_config %}
+            <p>{% if is_manager %}You are joining as the class host.{% else %}Your attendance is recorded when the video session connects.{% endif %}</p>
+            <div id="jitsi-meet" class="border rounded" style="height: min(76vh, 760px); min-height: 480px;"></div>
+            <button id="leave-class" class="btn btn-outline-secondary mt-3" type="button">Leave class</button>
+            <p id="attendance-status" class="small mt-2" role="status" aria-live="polite"></p>
+            {% if not is_manager %}
+                <form id="attendance-checkin" method="post" action="{{ checkin_url }}" hidden>
+                    {% csrf_token %}
+                </form>
+            {% endif %}
+            {{ video_config|json_script:"jitsi-config" }}
+            <script src="https://{{ video_config.domain }}/external_api.js"></script>
+            <script>
+                (() => {
+                    const config = JSON.parse(document.getElementById('jitsi-config').textContent);
+                    const api = new JitsiMeetExternalAPI(config.domain, {
+                        roomName: config.room_name,
+                        jwt: config.token,
+                        parentNode: document.getElementById('jitsi-meet'),
+                        userInfo: { displayName: config.display_name },
+                        configOverwrite: {
+                            prejoinPageEnabled: true,
+                            startWithAudioMuted: true,
+                            startWithVideoMuted: false,
+                            disableDeepLinking: true
+                        },
+                        interfaceConfigOverwrite: {
+                            TOOLBAR_BUTTONS: [
+                                'microphone', 'camera', 'desktop', 'chat',
+                                'raisehand', 'participants-pane', 'tileview', 'hangup'
+                            ]
+                        }
+                    });
+                    {% if not is_manager %}
+                        api.addListener('videoConferenceJoined', () => {
+                            const form = document.getElementById('attendance-checkin');
+                            const csrfToken = form.querySelector('[name=csrfmiddlewaretoken]').value;
+                            fetch(form.action, {
+                                method: 'POST',
+                                credentials: 'same-origin',
+                                headers: { 'X-CSRFToken': csrfToken }
+                            }).then(response => {
+                                if (!response.ok) throw new Error('Attendance check-in failed.');
+                                document.getElementById('attendance-status').textContent = 'Attendance recorded.';
+                            }).catch(() => {
+                                document.getElementById('attendance-status').textContent =
+                                    'You joined the class, but attendance could not be recorded. Please notify your teacher.';
+                            });
+                        });
+                    {% endif %}
+                    document.getElementById('leave-class').addEventListener('click', () => api.executeCommand('hangup'));
+                    window.addEventListener('beforeunload', () => api.dispose());
+                })();
+            </script>
+        {% else %}
+            <p>Your attendance check-in has been recorded. The class uses the external meeting provider {{ live_class.provider|default:'selected by your teacher' }}.</p>
+            <a class="btn btn-primary" href="{{ live_class.join_url }}" target="_blank" rel="noopener noreferrer">Open meeting</a>
+        {% endif %}
+        <a class="btn btn-link" href="{% url 'lms:live_class_list' course.pk %}">Return to schedule</a>
+    </div></div>
+</div>
+{% endblock %}

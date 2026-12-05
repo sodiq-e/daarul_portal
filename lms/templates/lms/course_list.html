@@ -1,0 +1,86 @@
+{% extends 'base.html' %}
+
+{% block title %}{{ role }} Courses{% endblock %}
+
+{% block content %}
+<div class="container py-4">
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
+        <div>
+            <h1 class="h2 mb-1">{% if can_manage %}Learning Management{% else %}My Courses{% endif %}</h1>
+            <p class="text-muted mb-0">
+                {% if can_manage %}
+                    Manage course offerings using your school's existing classes, subjects, and terms.
+                {% elif role == 'Teacher' %}
+                    Open a course assigned to you to add lessons, materials, assignments, quizzes, discussions, and virtual classes.
+                {% elif role == 'Guardian' %}
+                    Courses are shown only for the ward currently selected in the student portal.
+                {% else %}
+                    Courses published for your current class.
+                {% endif %}
+            </p>
+        </div>
+        {% if can_manage %}
+            <div class="d-flex gap-2">
+                <a class="btn btn-outline-secondary" href="{% url 'lms:guardian_review_queue' %}">Guardian access review</a>
+                <a class="btn btn-primary" href="{% url 'lms:course_create' %}">Create course offering</a>
+            </div>
+        {% elif can_create_course %}
+            <a class="btn btn-primary" href="{% url 'lms:course_create' %}">Create course for my assignment</a>
+        {% endif %}
+    </div>
+
+    {% if courses %}
+        <div class="row g-3">
+            {% for course in courses %}
+                <div class="col-12 col-md-6 col-xl-4">
+                    <div class="card h-100 shadow-sm">
+                        <div class="card-body d-flex flex-column">
+                            <div class="d-flex justify-content-between align-items-start gap-2">
+                                <h2 class="h5 card-title">{{ course.display_title }}</h2>
+                                {% if can_manage %}
+                                    {% if course.is_published %}
+                                        <span class="badge text-bg-success">Published</span>
+                                    {% else %}
+                                        <span class="badge text-bg-secondary">Draft</span>
+                                    {% endif %}
+                                {% endif %}
+                            </div>
+                            <p class="text-muted mb-1">{{ course.class_subject.school_class }} · {{ course.class_subject.subject }}</p>
+                            <p class="text-muted small">{{ course.term.display_name }} · {{ course.term.academic_year }}</p>
+                            {% if course.description %}
+                                <p class="card-text">{{ course.description|truncatewords:24 }}</p>
+                            {% endif %}
+                            <a class="btn btn-outline-primary mt-auto align-self-start"
+                               href="{% url 'lms:course_detail' course.pk %}">Open course</a>
+                        </div>
+                    </div>
+                </div>
+            {% endfor %}
+        </div>
+    {% else %}
+        <div class="alert alert-info">
+            {% if can_manage %}
+                No course offerings yet. Create one to make a class subject available for a term.
+            {% elif role == 'Teacher' %}
+                <h2 class="h5">No courses are linked to your teaching assignments yet</h2>
+                <p class="mb-2">
+                    Create a course for one of your active class and subject assignments, or ask your school administrator
+                    to check your teaching assignments if the required class or subject is missing.
+                </p>
+                <ol class="mb-2">
+                    <li>Select <strong>Create course for my assignment</strong> above and choose your class subject and term.</li>
+                    <li>Open the new course and use <strong>Add module</strong>, then add lessons and resources.</li>
+                    <li>Add assignments, quizzes, announcements, or virtual classes from the course actions.</li>
+                </ol>
+                {% if can_create_course %}
+                    <a class="btn btn-primary" href="{% url 'lms:course_create' %}">Create course for my assignment</a>
+                {% else %}
+                    <p class="mb-0">You need an active class and subject teaching assignment before you can create a course.</p>
+                {% endif %}
+            {% else %}
+                No published courses are available for your class yet.
+            {% endif %}
+        </div>
+    {% endif %}
+</div>
+{% endblock %}

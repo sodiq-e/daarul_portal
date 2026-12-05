@@ -1,0 +1,39 @@
+{% extends 'base.html' %}
+
+{% block title %}Independent Instructor Review{% endblock %}
+
+{% block content %}
+<div class="container py-4">
+    <h1 class="h2">Independent Instructor Review</h1>
+    <p class="text-muted">Only approved independent instructors can publish courses to the public marketplace.</p>
+    {% if instructors %}
+        <div class="row g-3 mt-2">
+            {% for instructor in instructors %}
+                <div class="col-12 col-lg-6">
+                    <article class="card h-100 shadow-sm">
+                        <div class="card-body">
+                            <h2 class="h5">{{ instructor.user.get_full_name|default:instructor.user.username }}</h2>
+                            <p class="small text-muted">{{ instructor.user.email }} · {{ instructor.get_verification_status_display }}</p>
+                            {% if instructor.bio %}<p>{{ instructor.bio|linebreaksbr }}</p>{% endif %}
+                            {% if instructor.qualifications %}<p><strong>Qualifications:</strong><br>{{ instructor.qualifications|linebreaksbr }}</p>{% endif %}
+                            {% if instructor.review_notes %}<p class="small"><strong>Previous review:</strong> {{ instructor.review_notes }}</p>{% endif %}
+                        </div>
+                        <div class="card-footer d-flex gap-2">
+                            <form method="post" action="{% url 'lms:review_instructor' instructor.pk %}">
+                                {% csrf_token %}<button class="btn btn-success btn-sm" name="action" value="approve" type="submit">Approve</button>
+                            </form>
+                            <form method="post" action="{% url 'lms:review_instructor' instructor.pk %}" class="d-flex gap-2">
+                                {% csrf_token %}
+                                <input class="form-control form-control-sm" name="review_notes" placeholder="Reason (optional)">
+                                <button class="btn btn-outline-danger btn-sm" name="action" value="reject" type="submit">Reject</button>
+                            </form>
+                        </div>
+                    </article>
+                </div>
+            {% endfor %}
+        </div>
+    {% else %}
+        <div class="alert alert-info mt-3">No independent instructor applications have been submitted.</div>
+    {% endif %}
+</div>
+{% endblock %}

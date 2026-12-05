@@ -1,0 +1,62 @@
+{% extends 'base.html' %}
+
+{% block title %}Virtual classes{% endblock %}
+
+{% block content %}
+<div class="container py-4">
+    <a href="{% if course.owner_scope == 'school' %}{% url 'lms:course_detail' course.pk %}{% else %}{% url 'lms:open_course_detail' course.pk %}{% endif %}">&larr; Back to course</a>
+    <div class="d-flex justify-content-between align-items-center mt-3 mb-3">
+        <h1 class="h2">Virtual class schedule</h1>
+        {% if can_manage %}<a class="btn btn-primary" href="{% url 'lms:live_class_create' course.pk %}">Schedule class</a>{% endif %}
+    </div>
+    {% for live_class in live_classes %}
+        <article class="card mb-3"><div class="card-body">
+            <div class="d-flex justify-content-between">
+                <h2 class="h5">{{ live_class.title }}</h2>
+                <span class="badge text-bg-light">{{ live_class.get_status_display }}</span>
+            </div>
+            <p class="mb-1">{{ live_class.starts_at }} – {{ live_class.ends_at }}</p>
+            {% if live_class.meeting_mode == 'portal' %}
+                <p class="text-muted">Daarul Virtual Classroom</p>
+                {% if can_manage and not video_classroom_configured and live_class.status == 'scheduled' %}
+                    <div class="alert alert-warning">
+                        The in-portal video service is not configured. Configure the Jitsi server to host this class,
+                        or <a href="{% url 'lms:live_class_edit' course.pk live_class.pk %}">edit the schedule</a>
+                        and use an external HTTPS meeting link.
+                    </div>
+                {% endif %}
+            {% elif live_class.provider %}<p class="text-muted">Provider: {{ live_class.provider }}</p>{% endif %}
+            {% if live_class.description %}<p>{{ live_class.description|linebreaksbr }}</p>{% endif %}
+            {% if can_manage %}
+                <a class="btn btn-sm btn-outline-secondary" href="{% url 'lms:live_class_edit' course.pk live_class.pk %}">Edit schedule</a>
+                {% if live_class.status == 'scheduled' %}
+                    <form method="post" action="{% url 'lms:live_class_join' course.pk live_class.pk %}" class="d-inline">
+                        {% csrf_token %}<button class="btn btn-sm btn-primary" type="submit">Enter class as teacher</button>
+                    </form>
+                {% endif %}
+                <h3 class="h6 mt-3">Attendance</h3>
+                <ul>
+                    {% for row in live_class.attendance_rows %}
+                        <li>
+                            {{ row.enrollment.student.full_name|default:row.enrollment.user.get_full_name|default:row.enrollment.user.username }}
+                            — {% if row.record %}{{ row.record.get_status_display }} ({{ row.record.join_count }} check-ins){% else %}Not marked{% endif %}
+                            <form method="post" action="{% url 'lms:live_class_attendance_update' course.pk live_class.pk row.enrollment.pk %}" class="d-inline">
+                                {% csrf_token %}
+                                <input type="hidden" name="status" value="{% if row.record and row.record.status == 'present' %}absent{% else %}present{% endif %}">
+                                <button class="btn btn-sm btn-link" type="submit">Mark {% if row.record and row.record.status == 'present' %}absent{% else %}present{% endif %}</button>
+                            </form>
+                        </li>
+                    {% empty %}<li class="text-muted">No active learners are enrolled.</li>{% endfor %}
+                </ul>
+            {% elif can_participate and live_class.status == 'scheduled' %}
+                <form method="post" action="{% url 'lms:live_class_join' course.pk live_class.pk %}">
+                    {% csrf_token %}<button class="btn btn-primary" type="submit">{% if live_class.meeting_mode == 'portal' %}Enter virtual classroom{% else %}Join meeting{% endif %}</button>
+                </form>
+            {% endif %}
+            {% if live_class.recording_url and live_class.status == 'completed' %}
+                <a class="btn btn-outline-secondary btn-sm" href="{{ live_class.recording_url }}" target="_blank" rel="noopener noreferrer">Watch recording</a>
+            {% endif %}
+        </div></article>
+    {% empty %}<p class="text-muted">No classes have been scheduled.</p>{% endfor %}
+</div>
+{% endblock %}

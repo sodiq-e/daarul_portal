@@ -1,0 +1,48 @@
+{% extends 'base.html' %}
+
+{% block title %}Instructor Dashboard{% endblock %}
+
+{% block content %}
+<div class="container py-4">
+    <div class="d-flex flex-wrap justify-content-between align-items-start gap-3 mb-4">
+        <div>
+            <h1 class="h2 mb-1">Instructor Dashboard</h1>
+            <p class="text-muted mb-2">Manage courses you own in the independent learning environment.</p>
+            {% if instructor.verification_status == 'approved' %}
+                <span class="badge text-bg-success">Instructor approved</span>
+            {% elif instructor.verification_status == 'rejected' %}
+                <span class="badge text-bg-danger">Application not approved</span>
+            {% else %}
+                <span class="badge text-bg-warning">Application pending review</span>
+            {% endif %}
+        </div>
+        <a class="btn btn-primary" href="{% url 'lms:independent_course_create' %}">Create course draft</a>
+    </div>
+
+    {% if courses %}
+        <div class="table-responsive">
+            <table class="table table-hover align-middle">
+                <thead>
+                    <tr><th>Course</th><th>Learners</th><th>Publication</th><th>Actions</th></tr>
+                </thead>
+                <tbody>
+                    {% for course in courses %}
+                        <tr>
+                            <td>{{ course.display_title }}</td>
+                            <td>{{ course.active_enrollment_count }} active{% if course.pending_enrollment_count %}<br><span class="text-warning">{{ course.pending_enrollment_count }} pending</span>{% endif %}</td>
+                            <td>{% if course.is_published and instructor.is_approved %}<span class="badge text-bg-success">Published</span>{% else %}<span class="badge text-bg-secondary">Draft / not public</span>{% endif %}</td>
+                            <td class="d-flex flex-wrap gap-2">
+                                <a class="btn btn-sm btn-outline-primary" href="{% url 'lms:independent_course_edit' course.pk %}">Edit</a>
+                                <a class="btn btn-sm btn-outline-primary" href="{% url 'lms:open_course_detail' course.pk %}">Course content</a>
+                                <a class="btn btn-sm btn-outline-secondary" href="{% url 'lms:instructor_enrollments' course.pk %}">Enrolments</a>
+                            </td>
+                        </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    {% else %}
+        <div class="alert alert-info">You have not created any independent courses yet.</div>
+    {% endif %}
+</div>
+{% endblock %}

@@ -5,6 +5,14 @@
 {% block content %}
 <div class="container mt-4">
     {% if student %}
+    {% if guardian_portal_access %}
+    <div class="alert alert-warning d-flex justify-content-between align-items-center">
+        <span>You are viewing this student portal through approved guardian access. Portal actions are limited to this ward.</span>
+        <form method="post" action="{% url 'lms:guardian_leave_ward' %}">
+            {% csrf_token %}<button class="btn btn-sm btn-outline-dark" type="submit">Leave ward portal</button>
+        </form>
+    </div>
+    {% endif %}
     <div class="row">
         <div class="col-md-12">
             <div class="alert alert-info">
@@ -14,6 +22,7 @@
         </div>
     </div>
 
+    {% if not guardian_portal_access %}
     <div class="row mb-4">
         <div class="col-md-4">
             <div class="card text-center border-primary h-100">
@@ -43,6 +52,7 @@
             </div>
         </div>
     </div>
+    {% endif %}
 
     <div class="row mb-4">
         <div class="col-md-3">
@@ -121,8 +131,6 @@
                         </div>
                     </a>
                 </div>
-                
-                {# View Results - shown by default #}
                 <div class="col-md-6 col-lg-4 mb-3">
                     <a href="{% url 'students:student_portal_results' %}" class="card text-decoration-none h-100 shadow-sm">
                         <div class="card-body">
@@ -132,6 +140,7 @@
                     </a>
                 </div>
 
+                {% if not guardian_portal_access %}
                 <div class="col-md-6 col-lg-4 mb-3">
                     <a href="{% url 'student_weekly_assessment_view' %}" class="card text-decoration-none h-100 shadow-sm">
                         <div class="card-body">
@@ -140,12 +149,24 @@
                         </div>
                     </a>
                 </div>
+                {% endif %}
 
+                {% if not guardian_portal_access %}
                 <div class="col-md-6 col-lg-4 mb-3">
                     <a href="{% url 'student_cbt:dashboard' %}" class="card text-decoration-none h-100 shadow-sm">
                         <div class="card-body">
                             <h5 class="card-title">🧠 CBT Exams</h5>
                             <p class="card-text small text-muted">Start practice or view active exams</p>
+                        </div>
+                    </a>
+                </div>
+                {% endif %}
+
+                <div class="col-md-6 col-lg-4 mb-3">
+                    <a href="{% url 'lms:course_list' %}" class="card text-decoration-none h-100 shadow-sm">
+                        <div class="card-body">
+                            <h5 class="card-title">📚 My Courses</h5>
+                            <p class="card-text small text-muted">Open courses and course progress</p>
                         </div>
                     </a>
                 </div>
@@ -202,6 +223,7 @@
                     </a>
                 </div>
 
+                {% if not guardian_portal_access %}
                 {# Contact Teachers #}
                 <div class="col-md-6 col-lg-4 mb-3">
                     <a href="{% url 'students:student_portal_contact_teacher' %}" class="card text-decoration-none h-100 shadow-sm">
@@ -221,6 +243,7 @@
                         </div>
                     </a>
                 </div>
+                {% endif %}
             </div>
         </div>
     </div>

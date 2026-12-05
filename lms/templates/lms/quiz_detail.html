@@ -1,0 +1,39 @@
+{% extends 'base.html' %}
+
+{% block title %}{{ quiz.title }}{% endblock %}
+
+{% block content %}
+<div class="container py-4">
+    <a href="{% if course.owner_scope == 'school' %}{% url 'lms:course_detail' course.pk %}{% else %}{% url 'lms:open_course_detail' course.pk %}{% endif %}">&larr; Back to course</a>
+    <div class="d-flex justify-content-between align-items-start mt-3">
+        <div><h1 class="h2">{{ quiz.title }}</h1><p>{{ quiz.description|linebreaksbr }}</p></div>
+        {% if is_manager %}
+            <div class="d-flex gap-2">
+                <a class="btn btn-outline-secondary" href="{% url 'lms:quiz_edit' course.pk quiz.pk %}">Edit quiz</a>
+                <a class="btn btn-primary" href="{% url 'lms:quiz_question_create' course.pk quiz.pk %}">Add question</a>
+            </div>
+        {% endif %}
+    </div>
+    {% if attempt and attempt.status == 'submitted' %}
+        <div class="alert alert-success">Your score: <strong>{{ attempt.score }} / {{ attempt.total_marks }}</strong></div>
+    {% elif not is_manager and not is_guardian %}
+        <p class="text-muted">{% if quiz.duration_minutes %}Time limit: {{ quiz.duration_minutes }} minutes · {% endif %}One attempt per learner.</p>
+        <a class="btn btn-primary" href="{% url 'lms:quiz_take' course.pk quiz.pk %}">{% if attempt %}Continue quiz{% else %}Start quiz{% endif %}</a>
+    {% endif %}
+    <h2 class="h4 mt-4">Questions</h2>
+    <ol>
+        {% for question in questions %}
+            <li class="mb-3">
+                {{ question.prompt|linebreaksbr }} <span class="text-muted">({{ question.marks }} marks)</span>
+                {% if is_manager %}
+                    <ul>{% for option in question.options.all %}<li>{{ option.text }}{% if option.is_correct %} <span class="badge text-bg-success">Correct answer</span>{% endif %}</li>{% endfor %}</ul>
+                {% endif %}
+            </li>
+        {% empty %}<li class="text-muted">No questions have been added.</li>{% endfor %}
+    </ol>
+    {% if is_manager %}
+        <h2 class="h4 mt-4">Attempts</h2>
+        <ul>{% for quiz_attempt in attempts %}<li>{{ quiz_attempt.user.get_full_name|default:quiz_attempt.user.username }} — {{ quiz_attempt.score|default_if_none:'In progress' }} / {{ quiz_attempt.total_marks|default_if_none:'—' }}</li>{% empty %}<li class="text-muted">No learner attempts.</li>{% endfor %}</ul>
+    {% endif %}
+</div>
+{% endblock %}

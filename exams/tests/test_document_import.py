@@ -70,6 +70,7 @@ class ExamDocumentImportTests(SimpleTestCase):
         self.assertNotIn('base.html', rendered)
         self.assertNotIn('.skip-link', rendered)
         self.assertNotIn('@keyframes', rendered)
+        self.assertIn('.exam-paper-question-content figure.image img[alt="Editable diagram"]', rendered)
 
         try:
             from weasyprint import HTML
@@ -279,6 +280,9 @@ class ExamDocumentImportTests(SimpleTestCase):
         self.assertIn('.exam-paper-question-content figure.image', preview_template)
         self.assertIn('.exam-paper-question-content figure.image img', preview_template)
         self.assertIn('.exam-paper-question-content img[alt="Editable diagram"]', preview_template)
+        self.assertIn('.exam-paper-question-content figure.image img[alt="Editable diagram"]', preview_template)
+        self.assertIn('max-width: 100% !important;', preview_template)
+        self.assertIn('max-height: none !important;', preview_template)
         self.assertIn('max-width: 120px !important;', preview_template)
         self.assertIn('max-height: 90px !important;', preview_template)
 
@@ -292,6 +296,9 @@ class ExamDocumentImportTests(SimpleTestCase):
         })
         self.assertIn('.exam-paper-question-content figure.image', print_template)
         self.assertIn('.exam-paper-question-content img[alt="Editable diagram"]', print_template)
+        self.assertIn('.exam-paper-question-content figure.image img[alt="Editable diagram"]', print_template)
+        self.assertIn('max-width: 100% !important;', print_template)
+        self.assertIn('max-height: none !important;', print_template)
         self.assertIn('max-width: 120px !important;', print_template)
         self.assertIn('max-height: 90px !important;', print_template)
 

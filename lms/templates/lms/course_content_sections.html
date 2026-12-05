@@ -1,0 +1,214 @@
+{% if is_learner or is_guardian %}
+<div class="alert alert-info">
+    Course lesson progress: <strong>{{ lesson_progress_percent }}%</strong>
+</div>
+{% endif %}
+
+{% if can_manage %}
+<div class="alert alert-info">
+    <strong>Set up this course:</strong>
+    Add a module for each topic or week, then add lessons and learning resources.
+    Create assignments or quizzes, post announcements, join the course discussion, and schedule virtual classes using the actions below.
+    Publish each activity when it is ready for learners.
+</div>
+<div class="card shadow-sm mb-4">
+    <div class="card-body d-flex flex-wrap gap-2">
+        <a class="btn btn-sm btn-outline-primary" href="{% url 'lms:module_create' course.pk %}">Add module</a>
+        <a class="btn btn-sm btn-outline-primary" href="{% url 'lms:lesson_create' course.pk %}">Add lesson</a>
+        <a class="btn btn-sm btn-outline-primary" href="{% url 'lms:resource_create' course.pk %}">Add resource</a>
+        <a class="btn btn-sm btn-outline-primary" href="{% url 'lms:assignment_create' course.pk %}">Add assignment</a>
+        <a class="btn btn-sm btn-outline-primary" href="{% url 'lms:quiz_create' course.pk %}">Add quiz</a>
+        <a class="btn btn-sm btn-outline-primary" href="{% url 'lms:post_create' course.pk 'announcement' %}">Post announcement</a>
+        <a class="btn btn-sm btn-outline-primary" href="{% url 'lms:course_discussion' course.pk %}">Course discussion</a>
+        <a class="btn btn-sm btn-outline-primary" href="{% url 'lms:live_class_create' course.pk %}">Schedule virtual class</a>
+        <a class="btn btn-sm btn-outline-secondary" href="{% url 'lms:live_class_list' course.pk %}">Meeting attendance</a>
+        {% if course.owner_scope == 'school' %}
+            <a class="btn btn-sm btn-outline-secondary" href="{% url 'lms:cbt_link_create' course.pk %}">Link CBT quiz or exam</a>
+        {% endif %}
+    </div>
+</div>
+{% endif %}
+
+<section class="mb-4">
+    <div class="d-flex justify-content-between align-items-center mb-2">
+        <h2 class="h4 mb-0">Learning modules</h2>
+    </div>
+    {% for module in modules %}
+        <div class="card shadow-sm mb-3">
+            <div class="card-header d-flex justify-content-between align-items-center">
+                <div>
+                    <strong>{{ module.title }}</strong>
+                    {% if module.week_number %}<span class="text-muted"> · Week {{ module.week_number }}</span>{% endif %}
+                </div>
+                {% if can_manage %}
+                    <a class="btn btn-sm btn-outline-secondary" href="{% url 'lms:module_edit' course.pk module.pk %}">Edit</a>
+                {% endif %}
+            </div>
+            {% if module.description %}<div class="card-body py-2">{{ module.description|linebreaksbr }}</div>{% endif %}
+            <div class="list-group list-group-flush">
+                {% for lesson in module.lessons.all %}
+                    <article class="list-group-item">
+                        <div class="d-flex justify-content-between align-items-start gap-2">
+                            <div>
+                                <h3 class="h6 mb-1">{{ lesson.title }}</h3>
+                                <small class="text-muted">{{ lesson.get_lesson_type_display }}{% if lesson.duration_minutes %} · {{ lesson.duration_minutes }} min{% endif %}</small>
+                            </div>
+                            {% if can_manage %}
+                                <a class="btn btn-sm btn-outline-secondary" href="{% url 'lms:lesson_edit' course.pk lesson.pk %}">Edit</a>
+                            {% elif is_learner and lesson.pk in completed_lesson_ids %}
+                                <span class="badge text-bg-success">Completed</span>
+                            {% elif is_learner %}
+                                <form method="post" action="{% url 'lms:lesson_complete' course.pk lesson.pk %}">
+                                    {% csrf_token %}
+                                    <button class="btn btn-sm btn-outline-success" type="submit">Mark complete</button>
+                                </form>
+                            {% endif %}
+                        </div>
+                        {% if lesson.body %}<div class="mt-2">{{ lesson.body|linebreaksbr }}</div>{% endif %}
+                        {% if lesson.external_url %}
+                            <p class="mt-2 mb-0"><a href="{{ lesson.external_url }}" target="_blank" rel="noopener noreferrer">Open {{ lesson.get_lesson_type_display|lower }}</a></p>
+                        {% endif %}
+                        {% if lesson.resources.all %}
+                            <ul class="mt-2 mb-0">
+                                {% for resource in lesson.resources.all %}
+                                    <li>
+                                        {% if resource.external_url %}
+                                            <a href="{{ resource.external_url }}" target="_blank" rel="noopener noreferrer">{{ resource.title }}</a>
+                                        {% elif resource.file %}
+                                            <a href="{% url 'lms:resource_download' course.pk resource.pk %}">{{ resource.title }}</a>
+                                        {% else %}
+                                            {{ resource.title }} <span class="text-muted">(link to be added)</span>
+                                        {% endif %}
+                                        <span class="text-muted">— {{ resource.get_resource_type_display }}</span>
+                                        {% if can_manage %}<a class="small ms-2" href="{% url 'lms:resource_edit' course.pk resource.pk %}">Edit</a>{% endif %}
+                                    </li>
+                                {% endfor %}
+                            </ul>
+                        {% endif %}
+                    </article>
+                {% empty %}
+                    <div class="list-group-item text-muted">No lessons have been published.</div>
+                {% endfor %}
+            </div>
+        </div>
+    {% empty %}
+        <p class="text-muted">No learning modules yet.</p>
+    {% endfor %}
+</section>
+
+<section class="mb-4">
+    <div class="d-flex justify-content-between align-items-center mb-2">
+        <h2 class="h4 mb-0">Assignments</h2>
+    </div>
+    <div class="list-group">
+        {% for assignment in assignments %}
+            <div class="list-group-item d-flex justify-content-between align-items-start">
+                <div>
+                    <a href="{% url 'lms:assignment_detail' course.pk assignment.pk %}"><strong>{{ assignment.title }}</strong></a>
+                    {% if assignment.due_at %}<span class="text-muted"> · Due {{ assignment.due_at }}</span>{% endif %}
+                    {% if can_manage %}<div><a class="small" href="{% url 'lms:assignment_edit' course.pk assignment.pk %}">Edit assignment</a></div>{% endif %}
+                </div>
+                <span class="badge text-bg-light">{{ assignment.max_score }} marks</span>
+            </div>
+        {% empty %}<div class="list-group-item text-muted">No assignments yet.</div>{% endfor %}
+    </div>
+</section>
+
+<section class="mb-4">
+    <h2 class="h4">Quizzes</h2>
+    <div class="list-group">
+        {% for quiz in quizzes %}
+            <a class="list-group-item list-group-item-action" href="{% url 'lms:quiz_detail' course.pk quiz.pk %}">
+                <strong>{{ quiz.title }}</strong>
+                {% if quiz.closes_at %}<span class="text-muted"> · Closes {{ quiz.closes_at }}</span>{% endif %}
+            </a>
+        {% empty %}<div class="list-group-item text-muted">No quizzes yet.</div>{% endfor %}
+    </div>
+</section>
+
+{% if cbt_links %}
+<section class="mb-4">
+    <h2 class="h4">CBT quizzes and assessments</h2>
+    <div class="list-group">
+        {% for link in cbt_links %}
+            <div class="list-group-item d-flex justify-content-between align-items-center">
+                <span>{{ link.title|default:link.course_exam.name }} <small class="text-muted">· {{ link.course_exam.get_exam_mode_display }}</small>{% if link.due_at %}<small class="text-muted"> · Due {{ link.due_at }}</small>{% endif %}</span>
+                {% if is_learner %}
+                    <a class="btn btn-sm btn-primary" href="{% url 'lms:course_cbt_start' course.pk link.pk %}">{% if link.course_exam.exam_mode == 'practice' %}Open quiz{% else %}Open CBT exam{% endif %}</a>
+                {% endif %}
+            </div>
+        {% endfor %}
+    </div>
+</section>
+{% endif %}
+
+<section class="mb-4">
+    <div class="d-flex justify-content-between align-items-center mb-2">
+        <h2 class="h4 mb-0">Announcements</h2>
+        <a href="{% url 'lms:course_discussion' course.pk %}" class="btn btn-sm btn-outline-primary">Open course discussion</a>
+    </div>
+    {% for post in posts %}
+        <div class="card mb-2">
+            <div class="card-body">
+                <div class="d-flex justify-content-between">
+                    <h3 class="h6">{{ post.title }}</h3>
+                    <span class="badge text-bg-light">{{ post.get_post_type_display }}</span>
+                </div>
+                <p>{{ post.body|linebreaksbr }}</p>
+            </div>
+        </div>
+    {% empty %}<p class="text-muted">No course announcements yet.</p>{% endfor %}
+</section>
+
+<section class="mb-4">
+    <div class="card shadow-sm">
+        <div class="card-body d-flex flex-wrap justify-content-between align-items-center gap-3">
+            <div>
+                <h2 class="h4 mb-1">Course discussion</h2>
+                <p class="text-muted mb-0">A shared conversation for this course's learners and teaching team.</p>
+            </div>
+            <a class="btn btn-outline-primary" href="{% url 'lms:course_discussion' course.pk %}">
+                Open conversation{% if unread_discussion_count %} · {{ unread_discussion_count }} new{% endif %}
+            </a>
+        </div>
+    </div>
+</section>
+
+<section class="mb-4">
+    <div class="d-flex justify-content-between align-items-center">
+        <h2 class="h4">Virtual classes</h2>
+        <a href="{% url 'lms:live_class_list' course.pk %}">View schedule</a>
+    </div>
+    {% for live_class in live_classes %}
+        <div class="card mb-2"><div class="card-body">
+            <strong>{{ live_class.title }}</strong> · {{ live_class.starts_at }}
+            {% if is_learner and live_class.status == 'scheduled' %}
+                <form class="d-inline" method="post" action="{% url 'lms:live_class_join' course.pk live_class.pk %}">
+                    {% csrf_token %}<button class="btn btn-sm btn-outline-primary" type="submit">{% if live_class.meeting_mode == 'portal' %}Enter virtual classroom{% else %}Join meeting{% endif %}</button>
+                </form>
+            {% endif %}
+        </div></div>
+    {% empty %}<p class="text-muted">No virtual classes scheduled.</p>{% endfor %}
+</section>
+
+{% if can_manage %}
+<section class="mb-4">
+    <h2 class="h4">Learner progress</h2>
+    <div class="table-responsive"><table class="table table-sm">
+        <thead><tr><th>Learner</th><th>Lessons complete</th><th>Progress</th></tr></thead>
+        <tbody>
+        {% for row in progress_rows %}
+            <tr>
+                <td>{{ row.enrollment.student.full_name|default:row.enrollment.user.get_full_name|default:row.enrollment.user.username }}</td>
+                <td>{{ row.completed }} / {{ row.total }}</td>
+                <td>{{ row.percent }}%</td>
+            </tr>
+        {% empty %}<tr><td colspan="3" class="text-muted">No active learners yet.</td></tr>{% endfor %}
+        </tbody>
+    </table></div>
+</section>
+{% elif is_learner or is_guardian %}
+<div class="alert alert-light border">
+    You have completed {{ completed_lesson_ids|length }} of the available lessons.
+</div>
+{% endif %}
