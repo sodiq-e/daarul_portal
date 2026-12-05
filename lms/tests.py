@@ -585,6 +585,10 @@ class CourseOfferingAccessTests(TestCase):
         self.client.force_login(self.teacher_user)
         first_view = self.client.get(discussion_url, HTTP_HOST=self.tenant.hostname)
         self.assertEqual(first_view.status_code, 200)
+        self.assertContains(first_view, 'id="voice-record-btn"')
+        self.assertContains(first_view, 'id="camera-btn"')
+        self.assertContains(first_view, 'aria-label="Send message"')
+        self.assertContains(first_view, 'discussion/messages/fetch/')
         thread = CourseDiscussionThread._base_manager.get(course=self.course)
         teacher_membership = CourseDiscussionMembership._base_manager.get(
             thread=thread,
@@ -620,6 +624,81 @@ class CourseOfferingAccessTests(TestCase):
         self.client.get(discussion_url, HTTP_HOST=self.tenant.hostname)
         read_response = self.client.get(course_url, HTTP_HOST=self.tenant.hostname)
         self.assertNotContains(read_response, '1 new')
+
+    def test_course_discussion_live_endpoints_send_fetch_edit_and_delete_with_course_access(self):
+        discussion_kwargs = {'course_pk': self.course.pk}
+        send_url = reverse('lms:discussion_message_send', kwargs=discussion_kwargs)
+        fetch_url = reverse('lms:discussion_messages_fetch', kwargs=discussion_kwargs)
+        self.client.force_login(self.teacher_user)
+        sent = self.client.post(
+            send_url,
+            {'content': 'Live course message'},
+            HTTP_HOST=self.tenant.hostname,
+        )
+        self.assertEqual(sent.status_code, 200)
+        sent_message = sent.json()['message']
+        self.assertEqual(sent_message['content'], 'Live course message')
+        message_edit_url = reverse(
+            'lms:discussion_message_edit',
+            kwargs={**discussion_kwargs, 'message_pk': sent_message['id']},
+        )
+
+        self.client.force_login(self.student_user)
+        received = self.client.get(
+            fetch_url,
+            {
+                'since_id': 0,
+                'updated_since': (timezone.now() - timedelta(seconds=2)).isoformat(),
+            },
+            HTTP_HOST=self.tenant.hostname,
+        )
+        self.assertEqual(received.status_code, 200)
+        self.assertEqual(received.json()['messages'][0]['id'], sent_message['id'])
+        self.assertEqual(
+            self.client.post(
+                message_edit_url,
+                {'content': 'Unauthorized edit'},
+                HTTP_HOST=self.tenant.hostname,
+            ).status_code,
+            403,
+        )
+
+        self.client.force_login(self.teacher_user)
+        edited = self.client.post(
+            message_edit_url,
+            {'content': 'Edited live course message'},
+            HTTP_HOST=self.tenant.hostname,
+        )
+        self.assertEqual(edited.status_code, 200)
+
+        self.client.force_login(self.student_user)
+        updates = self.client.get(
+            fetch_url,
+            {
+                'since_id': sent_message['id'],
+                'updated_since': (timezone.now() - timedelta(seconds=2)).isoformat(),
+            },
+            HTTP_HOST=self.tenant.hostname,
+        )
+        self.assertEqual(updates.status_code, 200)
+        self.assertEqual(updates.json()['messages'][0]['content'], 'Edited live course message')
+
+        self.client.force_login(self.teacher_user)
+        message_delete_url = reverse(
+            'lms:discussion_message_delete',
+            kwargs={**discussion_kwargs, 'message_pk': sent_message['id']},
+        )
+        deleted = self.client.post(message_delete_url, HTTP_HOST=self.tenant.hostname)
+        self.assertEqual(deleted.status_code, 200)
+        self.assertTrue(deleted.json()['message']['is_deleted'])
+
+        outsider = get_user_model().objects.create_user(
+            username='discussion-outsider',
+            password='pass',
+        )
+        self.client.force_login(outsider)
+        denied = self.client.get(fetch_url, HTTP_HOST=self.tenant.hostname)
+        self.assertEqual(denied.status_code, 403)
 
     def test_independent_course_discussion_is_course_scoped(self):
         instructor_user = get_user_model().objects.create_user(

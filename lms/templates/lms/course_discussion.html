@@ -13,7 +13,7 @@
         <span class="badge text-bg-light">{{ memberships|length }} conversation participant{{ memberships|length|pluralize }}</span>
     </div>
 
-    <div class="card shadow-sm">
+    <div class="card shadow-sm discussion-card">
         <div class="card-header bg-light d-flex flex-wrap align-items-center justify-content-between gap-2">
             <div>
                 <strong>{{ course.display_title }}</strong>
@@ -24,7 +24,7 @@
         <div id="course-chat" class="card-body d-flex flex-column gap-3" data-updated-at="{{ thread.updated_at|date:'c' }}" style="max-height: 65vh; min-height: 280px; overflow-y: auto;" aria-live="polite" aria-relevant="additions text">
             {% for message in chat_messages %}
                 {% ifchanged message.created_at|date:"Ymd" %}
-                    <div class="chat-date-divider" data-date="{{ message.created_at|date:'Ymd' }}">{{ message.created_at|date:"D, M d, Y" }}</div>
+                    <div class="chat-date-divider" data-date-key="{{ message.created_at|date:'Y-m-d' }}">{{ message.created_at|date:"D, M d, Y" }}</div>
                 {% endifchanged %}
                 <article class="discussion-message {% if message.sender_id == request.user.id %}discussion-message-out{% else %}discussion-message-in{% endif %}"
                          data-message-id="{{ message.pk }}"
@@ -124,7 +124,6 @@
 {{ form.media }}
 <script>
 (function() {
-    const coursePk = {{ course.pk }};
     const currentUserId = {{ request.user.pk }};
     const chat = document.getElementById('course-chat');
     const form = document.getElementById('discussion-form');
@@ -180,7 +179,11 @@
 
     function dateKey(isoDate) {
         const date = new Date(isoDate);
-        return date.getFullYear() + '-' + date.getMonth() + '-' + date.getDate();
+        return [
+            date.getFullYear(),
+            String(date.getMonth() + 1).padStart(2, '0'),
+            String(date.getDate()).padStart(2, '0')
+        ].join('-');
     }
 
     function ensureDateDivider(isoDate) {
@@ -534,6 +537,7 @@
                     const url = endpoints.edit.replace(/0\/edit\/$/, messageId + '/edit/');
                     const data = await postForm(url, new URLSearchParams({content: edited.trim()}));
                     upsertMessage(data.message);
+                    lastUpdatedAt = data.server_time || lastUpdatedAt;
                     setConnectionMessage('', false);
                 } catch (error) {
                     setConnectionMessage(error.message || 'Unable to edit message.', true);
@@ -545,6 +549,7 @@
                     const url = endpoints.delete.replace(/0\/delete\/$/, messageId + '/delete/');
                     const data = await postForm(url, new URLSearchParams());
                     upsertMessage(data.message);
+                    lastUpdatedAt = data.server_time || lastUpdatedAt;
                     setConnectionMessage('', false);
                 } catch (error) {
                     setConnectionMessage(error.message || 'Unable to delete message.', true);
@@ -645,10 +650,6 @@
         chat.querySelectorAll('[data-message-id]').forEach(function(message) {
             lastMessageId = Math.max(lastMessageId, Number(message.dataset.messageId) || 0);
         });
-        chat.querySelectorAll('.chat-date-divider').forEach(function(divider) {
-            const time = new Date(divider.textContent);
-            if (!Number.isNaN(time.getTime())) divider.dataset.dateKey = dateKey(time.toISOString());
-        });
         chat.querySelectorAll('[data-role="attachment"] a[data-attachment-url]').forEach(function(link) {
             const message = link.closest('[data-message-id]');
             const outgoing = message && Number(message.dataset.senderId) === currentUserId;
@@ -673,6 +674,7 @@
 })();
 </script>
 <style>
+    .discussion-card { position: relative; }
     .chat-date-divider { align-self: center; padding: 4px 12px; border-radius: 999px; background: #f1f3f5; color: #6c757d; font-size: .8rem; }
     .discussion-message { display: flex; width: 100%; }
     .discussion-message-out { justify-content: flex-end; }

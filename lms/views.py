@@ -916,6 +916,7 @@ def send_course_discussion_message(request, course_pk):
     return JsonResponse({
         'success': True,
         'message': _serialize_course_discussion_message(message),
+        'server_time': timezone.now().isoformat(),
     })
 
 
@@ -924,6 +925,7 @@ def send_course_discussion_message(request, course_pk):
 def fetch_course_discussion_messages(request, course_pk):
     course, _ = _get_accessible_course(request, course_pk)
     thread, membership = _get_course_discussion_membership(course, request.user)
+    poll_started_at = timezone.now()
     try:
         since_id = int(request.GET.get('since_id', '0'))
         if since_id < 0:
@@ -952,7 +954,7 @@ def fetch_course_discussion_messages(request, course_pk):
             _serialize_course_discussion_message(message)
             for message in messages.select_related('sender').order_by('created_at', 'pk')
         ],
-        'server_time': timezone.now().isoformat(),
+        'server_time': poll_started_at.isoformat(),
     })
 
 
@@ -1020,6 +1022,7 @@ def edit_course_discussion_message(request, course_pk, message_pk):
     return JsonResponse({
         'success': True,
         'message': _serialize_course_discussion_message(message),
+        'server_time': timezone.now().isoformat(),
     })
 
 
@@ -1048,6 +1051,7 @@ def delete_course_discussion_message(request, course_pk, message_pk):
     return JsonResponse({
         'success': True,
         'message': _serialize_course_discussion_message(message),
+        'server_time': timezone.now().isoformat(),
     })
 
 
