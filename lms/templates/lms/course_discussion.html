@@ -1,0 +1,722 @@
+{% extends 'base.html' %}
+
+{% block title %}Course discussion · {{ course.display_title }}{% endblock %}
+
+{% block content %}
+<div class="container py-4">
+    <a class="text-decoration-none" href="{% if course.owner_scope == 'school' %}{% url 'lms:course_detail' course.pk %}{% else %}{% url 'lms:open_course_detail' course.pk %}{% endif %}">&larr; Back to course</a>
+    <div class="d-flex flex-wrap justify-content-between align-items-start gap-3 mt-3 mb-4">
+        <div>
+            <h1 class="h2 mb-1">Course discussion</h1>
+            <p class="text-muted mb-0">{{ course.display_title }} · Shared by learners and the teaching team</p>
+        </div>
+        <span class="badge text-bg-light">{{ memberships|length }} conversation participant{{ memberships|length|pluralize }}</span>
+    </div>
+
+    <div class="card shadow-sm">
+        <div class="card-header bg-light d-flex flex-wrap align-items-center justify-content-between gap-2">
+            <div>
+                <strong>{{ course.display_title }}</strong>
+                <div class="small text-muted">Messages are visible to current course members.</div>
+            </div>
+            <span id="discussion-presence" class="small text-muted" aria-live="polite">{{ memberships|length }} participant{{ memberships|length|pluralize }}</span>
+        </div>
+        <div id="course-chat" class="card-body d-flex flex-column gap-3" data-updated-at="{{ thread.updated_at|date:'c' }}" style="max-height: 65vh; min-height: 280px; overflow-y: auto;" aria-live="polite" aria-relevant="additions text">
+            {% for message in chat_messages %}
+                {% ifchanged message.created_at|date:"Ymd" %}
+                    <div class="chat-date-divider" data-date="{{ message.created_at|date:'Ymd' }}">{{ message.created_at|date:"D, M d, Y" }}</div>
+                {% endifchanged %}
+                <article class="discussion-message {% if message.sender_id == request.user.id %}discussion-message-out{% else %}discussion-message-in{% endif %}"
+                         data-message-id="{{ message.pk }}"
+                         data-sender-id="{{ message.sender_id|default_if_none:'' }}"
+                         data-updated-at="{{ message.updated_at|date:'c' }}">
+                    <div class="message-bubble">
+                        {% if message.sender_id == request.user.id %}
+                            <div class="message-actions">
+                                {% if message.content and not message.is_deleted %}<button type="button" class="message-action" data-action="edit" aria-label="Edit message" title="Edit message">✎</button>{% endif %}
+                                {% if not message.is_deleted %}<button type="button" class="message-action" data-action="delete" aria-label="Delete message" title="Delete message">×</button>{% endif %}
+                                <button type="button" class="message-action" data-action="copy" aria-label="Copy message" title="Copy message">⧉</button>
+                            </div>
+                        {% endif %}
+                        <div class="message-sender">{% if message.sender_id == request.user.id %}You{% else %}{{ message.sender.get_full_name|default:message.sender.username|default:'Former participant' }}{% endif %}</div>
+                        {% if message.is_deleted %}
+                            <div class="message-content message-deleted" data-role="content">This message was deleted.</div>
+                        {% elif message.content %}
+                            <div class="message-content" data-role="content">{{ message.content }}</div>
+                        {% endif %}
+                        {% if message.attachment and not message.is_deleted %}
+                            <div class="message-attachment" data-role="attachment">
+                                <a href="{{ message.attachment.url }}" target="_blank" rel="noopener noreferrer" data-attachment-url="{{ message.attachment.url }}" data-attachment-name="{{ message.attachment.name|cut:'discussions/' }}">{{ message.attachment.name|cut:"discussions/" }}</a>
+                            </div>
+                        {% endif %}
+                        {% if message.is_pinned %}<span class="badge text-bg-warning mt-2">Pinned</span>{% endif %}
+                        <div class="message-meta">
+                            <time datetime="{{ message.created_at|date:'c' }}">{{ message.created_at|date:"M d, Y H:i" }}</time>
+                            {% if message.sender_id == request.user.id and not message.is_deleted %}<span class="message-status" data-role="status">{{ message.delivery_status|default:"sent"|capfirst }}</span>{% endif %}
+                        </div>
+                    </div>
+                </article>
+            {% empty %}
+                <div id="empty-chat" class="text-center text-muted m-auto py-5">
+                    <p class="h5">No messages yet</p>
+                    <p class="mb-0">Start the course conversation below.</p>
+                </div>
+            {% endfor %}
+        </div>
+        <div class="chat-live-footer">
+            <span id="discussion-typing" class="small text-muted" aria-live="polite"></span>
+            <span id="discussion-connection" class="small text-muted" role="status" aria-live="polite"></span>
+        </div>
+        <button id="scroll-newest-btn" class="btn btn-primary btn-sm scroll-newest" type="button">New messages ↓</button>
+
+        {% if is_guardian %}
+            <div class="card-footer text-muted">Guardian access is read-only.</div>
+        {% else %}
+            <form id="discussion-form" method="post" enctype="multipart/form-data" class="card-footer bg-white">
+                {% csrf_token %}
+                <div class="mb-2">
+                    <label class="visually-hidden" for="{{ form.content.id_for_label }}">{{ form.content.label }}</label>
+                    {{ form.content }}
+                    {% for error in form.content.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
+                </div>
+                <div id="attachment-dropzone" class="attachment-dropzone mb-2">
+                    <input type="file" id="discussion-attachment" name="{{ form.attachment.html_name }}" accept="image/*,video/*,audio/*,.pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt,.zip" aria-label="Attach a file">
+                    <button class="tool-button" id="attach-file-btn" type="button" aria-label="Attach a file" title="Attach a file">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21.4 11.1 12 20.5a6 6 0 0 1-8.5-8.5l9.2-9.2a4 4 0 0 1 5.7 5.7l-9.2 9.2a2 2 0 0 1-2.8-2.8l8.5-8.5"/></svg>
+                    </button>
+                    <button class="tool-button voice-button" id="voice-record-btn" type="button" aria-label="Record voice note" title="Record voice note">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3m-4 0h8"/></svg>
+                    </button>
+                    <button class="tool-button camera-button" id="camera-btn" type="button" aria-label="Take or choose a photo or video" title="Take or choose a photo or video">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h3l2-3h6l2 3h3a2 2 0 0 1 2 2v10H2V9a2 2 0 0 1 2-2Z"/><circle cx="12" cy="13" r="4"/></svg>
+                    </button>
+                    <input type="file" id="voice-file-fallback" accept="audio/*" hidden>
+                    <input type="file" id="camera-file-input" accept="image/*,video/*" capture="environment" hidden>
+                    <span id="attachment-name" class="small text-muted">Drop a file here or use an attachment button.</span>
+                    <button id="remove-attachment-btn" class="btn btn-sm btn-outline-secondary" type="button" hidden>Remove</button>
+                </div>
+                {% if form.attachment.help_text %}<div class="form-text mb-2">{{ form.attachment.help_text }}</div>{% endif %}
+                {% for error in form.attachment.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
+                {% for error in form.non_field_errors %}<div class="alert alert-danger py-2">{{ error }}</div>{% endfor %}
+                <div id="attachment-preview" class="attachment-preview mb-2" aria-live="polite"></div>
+                <div class="d-flex align-items-center justify-content-between gap-2">
+                    <div class="small text-muted">Enter a message or attach media. Voice notes require microphone permission.</div>
+                    <button id="send-btn" class="send-button" type="submit" aria-label="Send message" title="Send message">
+                        <span>Send</span>
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></svg>
+                    </button>
+                </div>
+            </form>
+        {% endif %}
+    </div>
+</div>
+
+<div id="attachment-modal" class="attachment-modal" role="dialog" aria-modal="true" aria-labelledby="attachment-modal-title" hidden>
+    <div class="attachment-modal-panel">
+        <div class="d-flex justify-content-between align-items-center mb-2">
+            <strong id="attachment-modal-title">Attachment preview</strong>
+            <button id="attachment-modal-close" class="btn btn-sm btn-outline-secondary" type="button" aria-label="Close preview">Close</button>
+        </div>
+        <div id="attachment-modal-body"></div>
+    </div>
+</div>
+
+{{ form.media }}
+<script>
+(function() {
+    const coursePk = {{ course.pk }};
+    const currentUserId = {{ request.user.pk }};
+    const chat = document.getElementById('course-chat');
+    const form = document.getElementById('discussion-form');
+    const contentEl = form && form.querySelector('textarea[name="content"]');
+    const attachmentEl = document.getElementById('discussion-attachment');
+    const previewEl = document.getElementById('attachment-preview');
+    const attachmentName = document.getElementById('attachment-name');
+    const removeAttachmentBtn = document.getElementById('remove-attachment-btn');
+    const sendBtn = document.getElementById('send-btn');
+    const connectionEl = document.getElementById('discussion-connection');
+    const presenceEl = document.getElementById('discussion-presence');
+    const typingEl = document.getElementById('discussion-typing');
+    const scrollNewBtn = document.getElementById('scroll-newest-btn');
+    const endpoints = {
+        send: "{% url 'lms:discussion_message_send' course.pk %}",
+        fetch: "{% url 'lms:discussion_messages_fetch' course.pk %}",
+        presence: "{% url 'lms:discussion_presence_sync' course.pk %}",
+        edit: "{% url 'lms:discussion_message_edit' course.pk 0 %}",
+        delete: "{% url 'lms:discussion_message_delete' course.pk 0 %}"
+    };
+    let lastMessageId = 0;
+    let lastUpdatedAt = chat ? chat.dataset.updatedAt : new Date().toISOString();
+    let polling = false;
+    let typingNow = false;
+    let typingTimer = null;
+    let recorder = null;
+    let recordingStream = null;
+    let localPreviewUrl = null;
+
+    function getCookie(name) {
+        const match = document.cookie.match(new RegExp('(^| )' + name + '=([^;]+)'));
+        return match ? decodeURIComponent(match[2]) : '';
+    }
+
+    function csrfHeaders() {
+        return {'X-CSRFToken': getCookie('csrftoken'), 'X-Requested-With': 'XMLHttpRequest'};
+    }
+
+    function setConnectionMessage(text, isError) {
+        if (!connectionEl) return;
+        connectionEl.textContent = text || '';
+        connectionEl.classList.toggle('text-danger', Boolean(isError));
+    }
+
+    function shouldAutoScroll() {
+        return !chat || chat.scrollHeight - chat.scrollTop - chat.clientHeight < 120;
+    }
+
+    function scrollToBottom() {
+        if (chat) chat.scrollTop = chat.scrollHeight;
+        if (scrollNewBtn) scrollNewBtn.hidden = true;
+    }
+
+    function dateKey(isoDate) {
+        const date = new Date(isoDate);
+        return date.getFullYear() + '-' + date.getMonth() + '-' + date.getDate();
+    }
+
+    function ensureDateDivider(isoDate) {
+        if (!chat) return;
+        const date = new Date(isoDate);
+        const key = dateKey(isoDate);
+        const dividers = chat.querySelectorAll('.chat-date-divider');
+        if (Array.from(dividers).some(function(divider) { return divider.dataset.dateKey === key; })) return;
+        const divider = document.createElement('div');
+        divider.className = 'chat-date-divider';
+        divider.dataset.dateKey = key;
+        divider.textContent = date.toLocaleDateString(undefined, {weekday: 'short', year: 'numeric', month: 'short', day: 'numeric'});
+        chat.appendChild(divider);
+    }
+
+    function createAttachmentElement(message, outgoing) {
+        if (!message.attachment_url || !message.attachment_name) return null;
+        const wrapper = document.createElement('div');
+        wrapper.className = 'message-attachment';
+        const name = message.attachment_name;
+        const lowerName = name.toLowerCase();
+        if (/\.(jpe?g|png|gif|webp|bmp)$/i.test(name)) {
+            const image = document.createElement('img');
+            image.src = message.attachment_url;
+            image.alt = name;
+            image.className = 'message-image';
+            image.addEventListener('click', function() { openAttachment(message.attachment_url, name, 'image'); });
+            wrapper.appendChild(image);
+        } else if (/\.(mp3|wav|ogg|m4a|aac|webm)$/i.test(name) && !/\.(mp4|mov|avi|mkv)$/i.test(name)) {
+            const audio = document.createElement('audio');
+            audio.controls = true;
+            audio.src = message.attachment_url;
+            wrapper.appendChild(audio);
+        } else if (/\.(mp4|mov|avi|mkv|webm)$/i.test(name) && !/\.(mp3|wav|ogg|m4a|aac)$/i.test(name)) {
+            const video = document.createElement('video');
+            video.controls = true;
+            video.src = message.attachment_url;
+            video.playsInline = true;
+            wrapper.appendChild(video);
+        } else {
+            const link = document.createElement('a');
+            link.href = message.attachment_url;
+            link.target = '_blank';
+            link.rel = 'noopener noreferrer';
+            link.className = outgoing ? 'link-light' : '';
+            link.textContent = name;
+            if (lowerName.endsWith('.pdf')) {
+                link.href = '#';
+                link.addEventListener('click', function(event) {
+                    event.preventDefault();
+                    openAttachment(message.attachment_url, name, 'pdf');
+                });
+            }
+            wrapper.appendChild(link);
+        }
+        return wrapper;
+    }
+
+    function createMessageBubble(message) {
+        const outgoing = Number(message.sender_id) === currentUserId;
+        const article = document.createElement('article');
+        article.className = 'discussion-message ' + (outgoing ? 'discussion-message-out' : 'discussion-message-in');
+        article.dataset.messageId = message.id;
+        article.dataset.senderId = message.sender_id || '';
+        article.dataset.updatedAt = message.updated_at || message.created_at_iso || '';
+        const bubble = document.createElement('div');
+        bubble.className = 'message-bubble';
+        if (outgoing && !message.is_deleted) {
+            const actions = document.createElement('div');
+            actions.className = 'message-actions';
+            if (message.content) actions.appendChild(makeActionButton('edit', 'Edit message', '✎'));
+            actions.appendChild(makeActionButton('delete', 'Delete message', '×'));
+            actions.appendChild(makeActionButton('copy', 'Copy message', '⧉'));
+            bubble.appendChild(actions);
+        } else if (outgoing && message.is_deleted) {
+            const actions = document.createElement('div');
+            actions.className = 'message-actions';
+            actions.appendChild(makeActionButton('copy', 'Copy message', '⧉'));
+            bubble.appendChild(actions);
+        }
+        const sender = document.createElement('div');
+        sender.className = 'message-sender';
+        sender.textContent = outgoing ? 'You' : (message.sender || 'Former participant');
+        bubble.appendChild(sender);
+        if (message.is_deleted) {
+            const deleted = document.createElement('div');
+            deleted.className = 'message-content message-deleted';
+            deleted.dataset.role = 'content';
+            deleted.textContent = 'This message was deleted.';
+            bubble.appendChild(deleted);
+        } else if (message.content) {
+            const content = document.createElement('div');
+            content.className = 'message-content';
+            content.dataset.role = 'content';
+            content.textContent = message.content;
+            bubble.appendChild(content);
+        }
+        const attachment = createAttachmentElement(message, outgoing);
+        if (attachment) bubble.appendChild(attachment);
+        if (message.is_pinned) {
+            const pinned = document.createElement('span');
+            pinned.className = 'badge text-bg-warning mt-2';
+            pinned.textContent = 'Pinned';
+            bubble.appendChild(pinned);
+        }
+        const meta = document.createElement('div');
+        meta.className = 'message-meta';
+        const time = document.createElement('time');
+        time.dateTime = message.created_at_iso || '';
+        time.textContent = message.created_at || '';
+        meta.appendChild(time);
+        if (outgoing && !message.is_deleted) {
+            const status = document.createElement('span');
+            status.className = 'message-status';
+            status.dataset.role = 'status';
+            status.textContent = (message.status || 'sent').replace(/^\w/, function(letter) { return letter.toUpperCase(); });
+            meta.appendChild(status);
+        }
+        bubble.appendChild(meta);
+        article.appendChild(bubble);
+        return article;
+    }
+
+    function makeActionButton(action, label, text) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'message-action';
+        button.dataset.action = action;
+        button.setAttribute('aria-label', label);
+        button.title = label;
+        button.textContent = text;
+        return button;
+    }
+
+    function upsertMessage(message) {
+        if (!chat) return;
+        const existing = chat.querySelector('[data-message-id="' + message.id + '"]');
+        if (existing) {
+            const previousUpdatedAt = existing.dataset.updatedAt || '';
+            if (message.updated_at && previousUpdatedAt && message.updated_at < previousUpdatedAt) return;
+            existing.replaceWith(createMessageBubble(message));
+            return;
+        }
+        const keepAtBottom = shouldAutoScroll();
+        const empty = document.getElementById('empty-chat');
+        if (empty) empty.remove();
+        ensureDateDivider(message.created_at_iso || new Date().toISOString());
+        chat.appendChild(createMessageBubble(message));
+        if (keepAtBottom) scrollToBottom();
+        else if (scrollNewBtn) scrollNewBtn.hidden = false;
+    }
+
+    function updatePreview(file) {
+        if (!previewEl || !attachmentName) return;
+        previewEl.replaceChildren();
+        if (localPreviewUrl) URL.revokeObjectURL(localPreviewUrl);
+        localPreviewUrl = null;
+        if (!file) {
+            attachmentName.textContent = 'Drop a file here or use an attachment button.';
+            if (removeAttachmentBtn) removeAttachmentBtn.hidden = true;
+            return;
+        }
+        attachmentName.textContent = file.name;
+        if (removeAttachmentBtn) removeAttachmentBtn.hidden = false;
+        const type = file.type || '';
+        if (type.startsWith('image/')) {
+            localPreviewUrl = URL.createObjectURL(file);
+            const image = document.createElement('img');
+            image.src = localPreviewUrl;
+            image.alt = file.name;
+            image.className = 'upload-preview-image';
+            previewEl.appendChild(image);
+        } else {
+            const label = document.createElement('span');
+            label.className = 'small text-muted';
+            label.textContent = (type.startsWith('audio/') ? 'Voice note: ' : type.startsWith('video/') ? 'Video: ' : 'File: ') + file.name;
+            previewEl.appendChild(label);
+        }
+    }
+
+    function setAttachment(file) {
+        if (!attachmentEl) return;
+        const transfer = new DataTransfer();
+        if (file) transfer.items.add(file);
+        attachmentEl.files = transfer.files;
+        updatePreview(file || null);
+    }
+
+    function openAttachment(url, title, type) {
+        const modal = document.getElementById('attachment-modal');
+        const body = document.getElementById('attachment-modal-body');
+        const titleEl = document.getElementById('attachment-modal-title');
+        if (!modal || !body || !titleEl) return;
+        titleEl.textContent = title || 'Attachment preview';
+        body.replaceChildren();
+        if (type === 'image') {
+            const image = document.createElement('img');
+            image.src = url;
+            image.alt = title || '';
+            image.className = 'modal-attachment-image';
+            body.appendChild(image);
+        } else {
+            const frame = document.createElement('iframe');
+            frame.src = url;
+            frame.title = title || 'PDF preview';
+            frame.className = 'modal-attachment-pdf';
+            body.appendChild(frame);
+        }
+        modal.hidden = false;
+    }
+
+    function closeAttachment() {
+        const modal = document.getElementById('attachment-modal');
+        if (modal) modal.hidden = true;
+    }
+
+    async function postForm(url, body) {
+        const response = await fetch(url, {method: 'POST', headers: csrfHeaders(), body: body});
+        const data = await response.json();
+        if (!response.ok || !data.success) throw new Error(data.error || 'The request could not be completed.');
+        return data;
+    }
+
+    if (form) {
+        form.addEventListener('submit', async function(event) {
+            event.preventDefault();
+            const text = contentEl ? contentEl.value.trim() : '';
+            const file = attachmentEl && attachmentEl.files[0];
+            if (!text && !file) {
+                setConnectionMessage('Enter a message or attach a file.', true);
+                return;
+            }
+            const tempId = 'sending-' + Date.now();
+            const tempUrl = file ? URL.createObjectURL(file) : null;
+            upsertMessage({
+                id: tempId,
+                sender_id: currentUserId,
+                sender: 'You',
+                content: text,
+                attachment_url: tempUrl,
+                attachment_name: file ? file.name : null,
+                created_at: new Date().toLocaleString(),
+                created_at_iso: new Date().toISOString(),
+                updated_at: new Date().toISOString(),
+                status: 'Sending'
+            });
+            if (sendBtn) sendBtn.disabled = true;
+            setConnectionMessage('Sending…', false);
+            try {
+                const data = await postForm(endpoints.send, new FormData(form));
+                const pending = chat.querySelector('[data-message-id="' + tempId + '"]');
+                if (pending) pending.remove();
+                if (tempUrl) URL.revokeObjectURL(tempUrl);
+                upsertMessage(data.message);
+                lastMessageId = Math.max(lastMessageId, Number(data.message.id) || 0);
+                lastUpdatedAt = data.server_time || lastUpdatedAt;
+                if (contentEl) contentEl.value = '';
+                setAttachment(null);
+                setConnectionMessage('', false);
+                contentEl && contentEl.focus();
+            } catch (error) {
+                const pending = chat.querySelector('[data-message-id="' + tempId + '"]');
+                if (pending) {
+                    const status = pending.querySelector('[data-role="status"]');
+                    if (status) status.textContent = 'Failed';
+                }
+                setConnectionMessage(error.message || 'Message could not be sent. Your text and file are still here.', true);
+            } finally {
+                if (sendBtn) sendBtn.disabled = false;
+            }
+        });
+    }
+
+    async function pollMessages() {
+        if (polling || document.visibilityState === 'hidden') return;
+        polling = true;
+        try {
+            const params = new URLSearchParams({
+                since_id: String(lastMessageId),
+                updated_since: lastUpdatedAt || ''
+            });
+            const response = await fetch(endpoints.fetch + '?' + params.toString(), {headers: {'X-Requested-With': 'XMLHttpRequest'}});
+            const data = await response.json();
+            if (!response.ok || !data.success) throw new Error(data.error || 'Live messages are unavailable.');
+            data.messages.forEach(function(message) {
+                upsertMessage(message);
+                lastMessageId = Math.max(lastMessageId, Number(message.id) || 0);
+            });
+            if (data.server_time) lastUpdatedAt = data.server_time;
+            setConnectionMessage('', false);
+        } catch (error) {
+            setConnectionMessage('Live updates paused; reconnecting…', true);
+        } finally {
+            polling = false;
+        }
+    }
+
+    async function syncPresence() {
+        if (document.visibilityState === 'hidden') return;
+        const body = new URLSearchParams({typing: typingNow ? 'true' : 'false'});
+        try {
+            const data = await postForm(endpoints.presence, body);
+            if (presenceEl) presenceEl.textContent = data.online_count + ' online';
+            if (typingEl) {
+                typingEl.textContent = data.typing_names.length
+                    ? data.typing_names.join(', ') + (data.typing_names.length === 1 ? ' is typing…' : ' are typing…')
+                    : '';
+            }
+        } catch (error) {
+            setConnectionMessage('Could not update conversation presence.', true);
+        }
+    }
+
+    if (contentEl) {
+        contentEl.addEventListener('input', function() {
+            typingNow = true;
+            syncPresence();
+            clearTimeout(typingTimer);
+            typingTimer = setTimeout(function() {
+                typingNow = false;
+                syncPresence();
+            }, 1800);
+        });
+    }
+
+    chat && chat.addEventListener('click', async function(event) {
+        const button = event.target.closest('[data-action]');
+        if (button) {
+            const article = button.closest('[data-message-id]');
+            if (!article || Number(article.dataset.senderId) !== currentUserId) return;
+            const messageId = article.dataset.messageId;
+            const action = button.dataset.action;
+            const contentNode = article.querySelector('[data-role="content"]');
+            if (action === 'copy') {
+                const text = contentNode ? contentNode.textContent : '';
+                if (text && navigator.clipboard) {
+                    try {
+                        await navigator.clipboard.writeText(text);
+                        button.textContent = '✓';
+                        setTimeout(function() { button.textContent = '⧉'; }, 1000);
+                    } catch (error) {
+                        setConnectionMessage('Unable to copy this message.', true);
+                    }
+                }
+                return;
+            }
+            if (action === 'edit') {
+                const edited = window.prompt('Edit your message:', contentNode ? contentNode.textContent : '');
+                if (edited === null || !edited.trim()) return;
+                try {
+                    const url = endpoints.edit.replace(/0\/edit\/$/, messageId + '/edit/');
+                    const data = await postForm(url, new URLSearchParams({content: edited.trim()}));
+                    upsertMessage(data.message);
+                    setConnectionMessage('', false);
+                } catch (error) {
+                    setConnectionMessage(error.message || 'Unable to edit message.', true);
+                }
+                return;
+            }
+            if (action === 'delete' && window.confirm('Delete this message?')) {
+                try {
+                    const url = endpoints.delete.replace(/0\/delete\/$/, messageId + '/delete/');
+                    const data = await postForm(url, new URLSearchParams());
+                    upsertMessage(data.message);
+                    setConnectionMessage('', false);
+                } catch (error) {
+                    setConnectionMessage(error.message || 'Unable to delete message.', true);
+                }
+            }
+        }
+        const image = event.target.closest('.message-image');
+        if (image) openAttachment(image.src, image.alt, 'image');
+    });
+
+    document.getElementById('attach-file-btn')?.addEventListener('click', function() { attachmentEl && attachmentEl.click(); });
+    document.getElementById('camera-btn')?.addEventListener('click', function() {
+        document.getElementById('camera-file-input').click();
+    });
+    document.getElementById('camera-file-input')?.addEventListener('change', function(event) {
+        if (event.target.files[0]) setAttachment(event.target.files[0]);
+        event.target.value = '';
+    });
+    attachmentEl && attachmentEl.addEventListener('change', function() { updatePreview(attachmentEl.files[0] || null); });
+    document.getElementById('voice-file-fallback')?.addEventListener('change', function(event) {
+        if (event.target.files[0]) setAttachment(event.target.files[0]);
+        event.target.value = '';
+    });
+    removeAttachmentBtn && removeAttachmentBtn.addEventListener('click', function() { setAttachment(null); });
+
+    const voiceBtn = document.getElementById('voice-record-btn');
+    voiceBtn && voiceBtn.addEventListener('click', async function() {
+        if (recorder && recorder.state === 'recording') {
+            recorder.stop();
+            voiceBtn.classList.remove('is-recording');
+            voiceBtn.title = 'Record voice note';
+            voiceBtn.setAttribute('aria-label', 'Record voice note');
+            voiceBtn.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3m-4 0h8"/></svg>';
+            return;
+        }
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.MediaRecorder) {
+            document.getElementById('voice-file-fallback').click();
+            return;
+        }
+        try {
+            recordingStream = await navigator.mediaDevices.getUserMedia({audio: true});
+            const options = MediaRecorder.isTypeSupported('audio/webm') ? {mimeType: 'audio/webm'} : {};
+            recorder = new MediaRecorder(recordingStream, options);
+            const chunks = [];
+            recorder.addEventListener('dataavailable', function(event) {
+                if (event.data.size) chunks.push(event.data);
+            });
+            recorder.addEventListener('stop', function() {
+                const blob = new Blob(chunks, {type: recorder.mimeType || 'audio/webm'});
+                if (blob.size) {
+                    const extension = blob.type.indexOf('ogg') >= 0 ? 'ogg' : blob.type.indexOf('mp4') >= 0 ? 'm4a' : 'webm';
+                    setAttachment(new File([blob], 'voice-note.' + extension, {type: blob.type}));
+                }
+                if (recordingStream) recordingStream.getTracks().forEach(function(track) { track.stop(); });
+                recordingStream = null;
+            });
+            recorder.start();
+            voiceBtn.classList.add('is-recording');
+            voiceBtn.title = 'Stop recording';
+            voiceBtn.setAttribute('aria-label', 'Stop recording');
+            voiceBtn.innerHTML = '<span aria-hidden="true">■</span>';
+        } catch (error) {
+            setConnectionMessage('Microphone access was blocked. Allow microphone access or choose an audio file.', true);
+        }
+    });
+
+    const dropzone = document.getElementById('attachment-dropzone');
+    dropzone && dropzone.addEventListener('dragover', function(event) {
+        event.preventDefault();
+        dropzone.classList.add('dropzone-active');
+    });
+    dropzone && dropzone.addEventListener('dragleave', function() { dropzone.classList.remove('dropzone-active'); });
+    dropzone && dropzone.addEventListener('drop', function(event) {
+        event.preventDefault();
+        dropzone.classList.remove('dropzone-active');
+        if (event.dataTransfer.files[0]) setAttachment(event.dataTransfer.files[0]);
+    });
+
+    scrollNewBtn && scrollNewBtn.addEventListener('click', scrollToBottom);
+    chat && chat.addEventListener('scroll', function() {
+        if (shouldAutoScroll() && scrollNewBtn) scrollNewBtn.hidden = true;
+    });
+    document.getElementById('attachment-modal-close')?.addEventListener('click', closeAttachment);
+    document.getElementById('attachment-modal')?.addEventListener('click', function(event) {
+        if (event.target.id === 'attachment-modal') closeAttachment();
+    });
+    document.addEventListener('keydown', function(event) {
+        if (event.key === 'Escape') closeAttachment();
+    });
+    document.addEventListener('visibilitychange', function() {
+        if (document.visibilityState === 'visible') {
+            pollMessages();
+            syncPresence();
+        }
+    });
+
+    if (chat) {
+        chat.querySelectorAll('[data-message-id]').forEach(function(message) {
+            lastMessageId = Math.max(lastMessageId, Number(message.dataset.messageId) || 0);
+        });
+        chat.querySelectorAll('.chat-date-divider').forEach(function(divider) {
+            const time = new Date(divider.textContent);
+            if (!Number.isNaN(time.getTime())) divider.dataset.dateKey = dateKey(time.toISOString());
+        });
+        chat.querySelectorAll('[data-role="attachment"] a[data-attachment-url]').forEach(function(link) {
+            const message = link.closest('[data-message-id]');
+            const outgoing = message && Number(message.dataset.senderId) === currentUserId;
+            const attachment = createAttachmentElement({
+                attachment_url: link.dataset.attachmentUrl,
+                attachment_name: link.dataset.attachmentName
+            }, outgoing);
+            if (attachment) link.parentElement.replaceWith(attachment);
+        });
+        scrollToBottom();
+    }
+    setInterval(function() {
+        pollMessages();
+        syncPresence();
+    }, 2000);
+    pollMessages();
+    syncPresence();
+    window.addEventListener('beforeunload', function() {
+        if (recordingStream) recordingStream.getTracks().forEach(function(track) { track.stop(); });
+        if (localPreviewUrl) URL.revokeObjectURL(localPreviewUrl);
+    });
+})();
+</script>
+<style>
+    .chat-date-divider { align-self: center; padding: 4px 12px; border-radius: 999px; background: #f1f3f5; color: #6c757d; font-size: .8rem; }
+    .discussion-message { display: flex; width: 100%; }
+    .discussion-message-out { justify-content: flex-end; }
+    .discussion-message-in { justify-content: flex-start; }
+    .message-bubble { position: relative; max-width: min(85%, 720px); padding: 12px 14px; border-radius: 16px; box-shadow: 0 2px 12px rgba(0,0,0,.08); overflow-wrap: anywhere; }
+    .discussion-message-out .message-bubble { background: #0d6efd; color: white; }
+    .discussion-message-in .message-bubble { background: #f8f9fa; color: #212529; border: 1px solid #dee2e6; }
+    .message-sender { font-size: .82rem; font-weight: 700; margin: 0 64px 6px 0; }
+    .message-content { white-space: pre-wrap; line-height: 1.65; }
+    .message-deleted { font-style: italic; opacity: .75; }
+    .message-meta { display: flex; justify-content: flex-end; align-items: center; gap: 7px; margin-top: 9px; font-size: .72rem; opacity: .8; }
+    .message-status { padding: 2px 7px; border: 1px solid currentColor; border-radius: 999px; }
+    .message-actions { position: absolute; top: 5px; right: 7px; display: flex; gap: 3px; opacity: 0; transition: opacity .15s ease; }
+    .message-bubble:hover .message-actions, .message-bubble:focus-within .message-actions { opacity: 1; }
+    .message-action { border: 0; border-radius: 50%; width: 26px; height: 26px; padding: 0; color: inherit; background: rgba(15,23,42,.14); cursor: pointer; line-height: 1; }
+    .message-attachment { display: flex; flex-direction: column; gap: 6px; margin-top: 9px; }
+    .message-attachment audio, .message-attachment video { display: block; max-width: 100%; width: 300px; border-radius: 10px; }
+    .message-image { display: block; max-width: min(100%, 360px); max-height: 360px; border-radius: 10px; cursor: zoom-in; }
+    .chat-live-footer { min-height: 28px; display: flex; justify-content: space-between; gap: 12px; padding: 4px 16px; }
+    .attachment-dropzone { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 8px; border: 1px dashed #ced4da; border-radius: 12px; background: #f8f9fa; transition: background .15s ease, border-color .15s ease; }
+    .dropzone-active { border-color: #0d6efd; background: #e9f2ff; }
+    #discussion-attachment { position: absolute; width: 1px; height: 1px; opacity: 0; overflow: hidden; }
+    .tool-button { width: 38px; height: 38px; display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: 50%; color: #495057; background: #e9ecef; cursor: pointer; }
+    .tool-button:hover { background: #dee2e6; }
+    .tool-button svg, .send-button svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+    .voice-button { color: #a44c00; background: #fff0d6; }
+    .camera-button { color: #1d4ed8; background: #e8f0ff; }
+    .voice-button.is-recording { color: white; background: #dc3545; animation: pulse-recording 1s infinite; }
+    @keyframes pulse-recording { 50% { box-shadow: 0 0 0 6px rgba(220,53,69,.15); } }
+    .send-button { display: inline-flex; align-items: center; gap: 8px; border: 0; border-radius: 999px; padding: 9px 16px; color: white; background: #0d6efd; }
+    .send-button:disabled { opacity: .6; cursor: wait; }
+    .attachment-preview { display: flex; align-items: center; gap: 8px; }
+    .upload-preview-image { max-width: 120px; max-height: 90px; border-radius: 8px; }
+    .scroll-newest { position: absolute; z-index: 3; left: 50%; transform: translateX(-50%); bottom: 155px; }
+    .attachment-modal { position: fixed; z-index: 1090; inset: 0; display: flex; align-items: center; justify-content: center; padding: 20px; background: rgba(0,0,0,.65); }
+    .attachment-modal[hidden] { display: none; }
+    .attachment-modal-panel { width: min(900px, 100%); max-height: 90vh; overflow: auto; padding: 16px; background: white; border-radius: 12px; }
+    .modal-attachment-image { display: block; max-width: 100%; max-height: 78vh; margin: auto; border-radius: 8px; }
+    .modal-attachment-pdf { width: 100%; height: 78vh; border: 0; }
+    @media (max-width: 576px) {
+        .message-bubble { max-width: 92%; }
+        .message-actions { opacity: 1; }
+        .chat-live-footer { flex-direction: column; }
+        .scroll-newest { bottom: 205px; }
+    }
+</style>
+{% endblock %}
