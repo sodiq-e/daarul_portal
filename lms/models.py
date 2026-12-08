@@ -141,7 +141,7 @@ class CourseOffering(TenantModel):
                 condition=Q(owner_scope='school'),
             ),
             models.CheckConstraint(
-                condition=(
+                check=(
                     Q(
                         owner_scope='school',
                         tenant__isnull=False,

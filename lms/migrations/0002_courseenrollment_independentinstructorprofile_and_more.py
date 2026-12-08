@@ -165,7 +165,7 @@ class Migration(migrations.Migration):
         ),
         migrations.AddConstraint(
             model_name='courseoffering',
-            constraint=models.CheckConstraint(condition=models.Q(models.Q(('class_subject__isnull', False), ('independent_instructor__isnull', True), ('owner_scope', 'school'), ('tenant__isnull', False), ('term__isnull', False)), models.Q(('class_subject__isnull', True), ('independent_instructor__isnull', False), ('owner_scope', 'independent'), ('tenant__isnull', True), ('term__isnull', True)), _connector='OR'), name='lms_course_scope_has_matching_owner'),
+            constraint=models.CheckConstraint(check=models.Q(models.Q(('class_subject__isnull', False), ('independent_instructor__isnull', True), ('owner_scope', 'school'), ('tenant__isnull', False), ('term__isnull', False)), models.Q(('class_subject__isnull', True), ('independent_instructor__isnull', False), ('owner_scope', 'independent'), ('tenant__isnull', True), ('term__isnull', True)), _connector='OR'), name='lms_course_scope_has_matching_owner'),
         ),
         migrations.AddField(
             model_name='openlearningaccount',
