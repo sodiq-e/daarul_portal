@@ -28,7 +28,7 @@
         <div class="header">
             <h1>Report Card</h1>
             <p>{{ student.full_name|upper }} | Admission No: {{ student.admission_no }}</p>
-            <p>Term: {{ selected_term_obj.name|default:'N/A' }} | Session: {{ selected_term_obj.academic_year|default:'' }}</p>
+            <p>Term: {{ selected_term_obj.display_name|default:'N/A' }} | Session: {{ selected_term_obj.academic_year|default:'' }}</p>
         </div>
 
         <div class="section">
@@ -40,9 +40,11 @@
                     <strong>Gender:</strong> {{ student.get_gender_display }}<br>
                 </div>
                 <div>
-                    <strong>Class:</strong> {{ student.student_class }}<br>
-                    <strong>Term:</strong> {{ selected_term_obj.name|default:'N/A' }}<br>
+                    <strong>Class:</strong> {{ report_card_class|default:student.student_class }}<br>
+                    <strong>Term:</strong> {{ selected_term_obj.display_name|default:'N/A' }}<br>
                     <strong>Session:</strong> {{ selected_term_obj.academic_year|default:'N/A' }}<br>
+                    <strong>School Opens:</strong> {{ selected_term_obj.start_date|date:'d/m/Y'|default:'N/A' }}<br>
+                    <strong>School Closes:</strong> {{ selected_term_obj.end_date|date:'d/m/Y'|default:'N/A' }}<br>
                 </div>
             </div>
         </div>
@@ -109,16 +111,16 @@
             <h2>Attendance</h2>
             <div class="summary-grid">
                 <div>
-                    <strong>Days Marked</strong><br>
-                    <span class="badge">{{ attendance_sessions }}</span>
+                    <strong>Days School Opened</strong><br>
+                    <span class="badge">{{ attendance_days_opened }}</span>
                 </div>
                 <div>
-                    <strong>Total Sessions</strong><br>
-                    <span class="badge">{{ attendance_total_sessions }}</span>
+                    <strong>Days Present</strong><br>
+                    <span class="badge">{{ attendance_days_present }}</span>
                 </div>
                 <div>
-                    <strong>Sessions Attended</strong><br>
-                    <span class="badge">{{ attended_sessions }}</span>
+                    <strong>Days Absent</strong><br>
+                    <span class="badge">{{ attendance_days_absent }}</span>
                 </div>
                 <div>
                     <strong>Attendance %</strong><br>

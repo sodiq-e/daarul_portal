@@ -1,9 +1,12 @@
+from datetime import date
+from decimal import Decimal
 from django.contrib.auth import get_user_model
 from django.contrib.messages.storage.fallback import FallbackStorage
 from django.db.models import Avg
 from django.test import Client, RequestFactory, TestCase
 from unittest.mock import patch
 
+from attendance.models import AttendanceRecord, AttendanceSession
 from exams.models import ClassSubject, Subject, Term
 from school_classes.models import ClassTeacher, SchoolClasses, Teacher
 from settingsapp.models import Tenant
@@ -510,3 +513,207 @@ class StudentResultsLookupTests(TestCase):
         self.assertEqual(other_response.status_code, 403)
         self.assertTemplateUsed(other_response, 'errors/403.html')
         self.assertContains(other_response, 'Your account is not approved yet.', status_code=403)
+
+    def test_historical_session_report_card_uses_historical_class_and_attendance(self):
+        historical_class = SchoolClasses.objects.create(class_name='Prep 1', tenant=self.tenant)
+        current_class = SchoolClasses.objects.create(class_name='Prep 2', tenant=self.tenant)
+        historical_student = Student.objects.create(
+            admission_no='HIST001',
+            surname='Historical',
+            other_names='Student',
+            student_class=current_class,
+            status='active',
+            tenant=self.tenant,
+        )
+        historical_subject = ClassSubject.objects.create(
+            school_class=historical_class,
+            subject=self.subject,
+            tenant=self.tenant,
+        )
+        self.own_term.start_date = date(2025, 9, 1)
+        self.own_term.end_date = date(2025, 9, 2)
+        self.own_term.save()
+        historical_template = ResultTemplate.objects.create(
+            name='Prep 1 Historical Results',
+            school_class=historical_class,
+            term=self.own_term,
+            grade_scale=self.grade_scale,
+            test_max_score=Decimal('40.00'),
+            exam_max_score=Decimal('60.00'),
+            tenant=self.tenant,
+        )
+        StudentResult.objects.create(
+            student=historical_student,
+            class_subject=historical_subject,
+            term=self.own_term,
+            result_template=historical_template,
+            test_score=30,
+            exam_score=50,
+            tenant=self.tenant,
+        )
+        current_term = Term.objects.create(
+            name='first',
+            display_name='First Term',
+            academic_year='2026/2027',
+            tenant=self.tenant,
+        )
+        current_prep_student = Student.objects.create(
+            admission_no='CURRENT001',
+            surname='Current',
+            other_names='Prep Student',
+            student_class=historical_class,
+            status='active',
+            tenant=self.tenant,
+        )
+        StudentResult.objects.create(
+            student=current_prep_student,
+            class_subject=historical_subject,
+            term=self.own_term,
+            result_template=self.own_template,
+            tenant=self.tenant,
+        )
+        for attendance_date in (date(2025, 9, 1), date(2025, 9, 2)):
+            AttendanceSession.objects.create(
+                school_class=historical_class,
+                date=attendance_date,
+                day_type='school_day',
+                tenant=self.tenant,
+            )
+        AttendanceRecord.objects.create(
+            student=historical_student,
+            school_class=historical_class,
+            date=date(2025, 9, 1),
+            morning_present=True,
+            afternoon_present=True,
+            tenant=self.tenant,
+        )
+        AttendanceRecord.objects.create(
+            student=historical_student,
+            school_class=historical_class,
+            date=date(2025, 9, 2),
+            morning_present=False,
+            afternoon_present=False,
+            tenant=self.tenant,
+        )
+
+        admin = get_user_model().objects.create_superuser(
+            username='historical-report-admin',
+            password='secret123',
+            email='historical-admin@example.com',
+        )
+        admin.profile.is_approved = True
+        admin.profile.save()
+        self.client.force_login(admin)
+
+        list_response = self.client.get(
+            f'/results/class/{historical_class.pk}/{current_term.pk}/students/',
+            {'academic_session': '2025/2026'},
+        )
+
+        self.assertEqual(list_response.status_code, 200)
+        self.assertContains(list_response, historical_student.full_name().upper())
+        self.assertContains(list_response, f'/results/student/{historical_student.pk}/{self.own_term.pk}/')
+        self.assertNotContains(list_response, f'/results/student/{historical_student.pk}/{current_term.pk}/')
+        self.assertNotContains(list_response, current_prep_student.full_name())
+        self.assertContains(list_response, 'Prep 1')
+
+        card_response = self.client.get(
+            f'/results/student/{historical_student.pk}/{self.own_term.pk}/'
+        )
+
+        self.assertEqual(card_response.status_code, 200)
+        self.assertEqual(card_response.context['attendance_days_opened'], 2)
+        self.assertEqual(card_response.context['attendance_days_present'], 1)
+        self.assertEqual(card_response.context['attendance_days_absent'], 1)
+        self.assertEqual(card_response.context['attendance_percentage'], 50)
+        self.assertEqual(card_response.context['report_card_class'], historical_class)
+        self.assertContains(card_response, 'Session:</strong> 2025/2026')
+        self.assertContains(card_response, 'School Opens:</strong> 01/09/2025')
+        self.assertContains(card_response, 'School Closes:</strong> 02/09/2025')
+
+    def test_admin_broadsheet_filters_session_scores_and_decision_column(self):
+        self.own_term.start_date = date(2025, 9, 1)
+        self.own_term.end_date = date(2025, 12, 15)
+        self.own_term.save()
+        self.own_template.refresh_from_db()
+        passing_result = StudentResult.objects.get(student=self.student, term=self.own_term)
+        passing_result.test_score = Decimal('30')
+        passing_result.exam_score = Decimal('50')
+        passing_result.save()
+        StudentResult.objects.create(
+            student=self.other_student,
+            class_subject=self.class_subject,
+            term=self.own_term,
+            result_template=self.own_template,
+            test_score=Decimal('10'),
+            exam_score=Decimal('20'),
+            tenant=self.tenant,
+        )
+        teacher_user = get_user_model().objects.create_user(
+            username='broadsheet-teacher',
+            first_name='Class',
+            last_name='Teacher',
+        )
+        teacher = Teacher.objects.create(
+            user=teacher_user,
+            employee_id='BRD001',
+            tenant=self.tenant,
+        )
+        ClassTeacher.objects.create(
+            teacher=teacher,
+            school_class=self.school_class,
+            subject=self.subject,
+            is_class_teacher=True,
+            tenant=self.tenant,
+        )
+        admin = get_user_model().objects.create_superuser(
+            username='broadsheet-admin',
+            password='secret123',
+            email='broadsheet-admin@example.com',
+        )
+        self.client.force_login(admin)
+
+        selector_response = self.client.get('/results/broadsheet/select/', {
+            'school_class': str(self.school_class.pk),
+            'academic_session': self.own_term.academic_year,
+            'term': str(self.own_term.pk),
+            'score_filter': 'below',
+            'show_decision': '1',
+            'show_breakdown': '1',
+        })
+
+        self.assertEqual(selector_response.status_code, 302)
+        self.assertIn(f'/results/broadsheet/{self.school_class.pk}/{self.own_term.pk}/', selector_response.url)
+        self.assertIn('score_filter=below', selector_response.url)
+        self.assertIn('show_breakdown=1', selector_response.url)
+
+        broadsheet_response = self.client.get(selector_response.url)
+
+        self.assertEqual(broadsheet_response.status_code, 200)
+        self.assertContains(broadsheet_response, '2025/2026')
+        self.assertContains(broadsheet_response, '15/12/2025')
+        self.assertContains(broadsheet_response, 'Class Teacher')
+        self.assertContains(broadsheet_response, 'Repeat')
+        self.assertContains(broadsheet_response, 'Test: 10.0')
+        self.assertContains(broadsheet_response, 'Exam: 20.0')
+        self.assertContains(broadsheet_response, 'Total: 30.0')
+        self.assertContains(broadsheet_response, 'Students with 50% and above:</strong> 1')
+        self.assertContains(broadsheet_response, 'Students below 50%:</strong> 1')
+        self.assertNotContains(broadsheet_response, 'Position')
+        self.assertContains(broadsheet_response, self.other_student.full_name())
+        self.assertNotContains(broadsheet_response, self.student.full_name())
+
+        above_threshold_response = self.client.get(
+            f'/results/broadsheet/{self.school_class.pk}/{self.own_term.pk}/',
+            {'academic_session': self.own_term.academic_year, 'score_filter': 'above'},
+        )
+
+        self.assertContains(above_threshold_response, self.student.full_name())
+        self.assertNotContains(above_threshold_response, self.other_student.full_name())
+
+        all_students_response = self.client.get(
+            f'/results/broadsheet/{self.school_class.pk}/{self.own_term.pk}/',
+            {'academic_session': self.own_term.academic_year},
+        )
+        names = [item['student'].full_name() for item in all_students_response.context['broadsheet_data']]
+        self.assertEqual(names, sorted(names, key=str.casefold))

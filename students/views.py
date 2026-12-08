@@ -670,17 +670,37 @@ class StudentDownloadReportCardView(LoginRequiredMixin, StudentPortalAccessMixin
                 context['selected_results'] = selected_results
 
                 from results.models import StudentConduct
-                from attendance.models import AttendanceRecord
+                from attendance.models import AttendanceRecord, AttendanceSession
                 context['student_conduct'] = StudentConduct.objects.filter(student=student, term=selected_term).first()
+                attendance_class = (
+                    selected_term_result.result_template.school_class
+                    if selected_term_result else
+                    selected_results.first().class_subject.school_class
+                    if selected_results.exists() else
+                    student.student_class
+                )
                 attendance_records = AttendanceRecord.objects.filter(
                     student=student,
+                    school_class=attendance_class,
                     date__gte=selected_term.start_date,
                     date__lte=selected_term.end_date
                 ) if selected_term.start_date and selected_term.end_date else AttendanceRecord.objects.none()
-                attendance_sessions = attendance_records.count()
+                attendance_sessions = attendance_records.values('date').distinct().count()
                 attended_sessions = sum(record.present_sessions for record in attendance_records)
                 total_sessions = attendance_sessions * 2
-                attendance_percentage = round((attended_sessions / total_sessions) * 100, 2) if total_sessions > 0 else None
+                attendance_days_opened = AttendanceSession.objects.filter(
+                    school_class=attendance_class,
+                    date__gte=selected_term.start_date,
+                    date__lte=selected_term.end_date,
+                    day_type='school_day',
+                ).values('date').distinct().count() if selected_term.start_date and selected_term.end_date else 0
+                if attendance_days_opened == 0:
+                    attendance_days_opened = attendance_sessions
+                attendance_days_present = attendance_records.filter(present=True).values('date').distinct().count()
+                attendance_days_absent = max(attendance_days_opened - attendance_days_present, 0)
+                attendance_percentage = round(
+                    attendance_days_present / attendance_days_opened * 100, 2
+                ) if attendance_days_opened > 0 else None
 
                 if (attendance_percentage is None or attendance_sessions == 0) and context['student_conduct']:
                     if getattr(context['student_conduct'], 'manual_attendance_percentage', None) is not None:
@@ -688,14 +708,21 @@ class StudentDownloadReportCardView(LoginRequiredMixin, StudentPortalAccessMixin
                         attended_sessions = context['student_conduct'].manual_attendance_sessions_attended or attended_sessions
                         total_sessions = context['student_conduct'].manual_attendance_total_sessions or total_sessions
                         attendance_sessions = context['student_conduct'].manual_attendance_days_marked or attendance_sessions
+                        attendance_days_opened = context['student_conduct'].manual_attendance_days_marked or attendance_days_opened
+                        attendance_days_present = (attended_sessions + 1) // 2
+                        attendance_days_absent = max(attendance_days_opened - attendance_days_present, 0)
 
                 context['attendance_sessions'] = attendance_sessions
+                context['attendance_days_opened'] = attendance_days_opened
+                context['attendance_days_present'] = attendance_days_present
+                context['attendance_days_absent'] = attendance_days_absent
+                context['report_card_class'] = attendance_class
                 context['attended_sessions'] = attended_sessions
                 context['attendance_total_sessions'] = total_sessions
                 context['attendance_percentage'] = attendance_percentage
                 context['attendance_percentage_str'] = None if attendance_percentage is None else str(attendance_percentage)
                 context['has_attendance'] = (
-                    attendance_sessions > 0 or
+                    attendance_days_opened > 0 or attendance_sessions > 0 or
                     (context['student_conduct'] is not None and getattr(context['student_conduct'], 'manual_attendance_percentage', None) is not None) or
                     (attendance_percentage is not None)
                 )

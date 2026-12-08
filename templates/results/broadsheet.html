@@ -2,16 +2,49 @@
 {% load static %}
 {% load form_filters %}
 
-{% block title %}Class Broadsheet - {{ school_class }} - {{ term }}{% endblock %}
+{% block title %}Broadsheet - {{ school_class }} - {{ term.display_name }}{% endblock %}
+
+{% block extra_css %}
+<style>
+    @page { size: A4 landscape; margin: 10mm; }
+    .broadsheet { color: #17212b; font-size: 13px; }
+    .broadsheet-header { border-bottom: 2px solid #185b50; margin-bottom: 10px; padding-bottom: 8px; text-align: center; }
+    .broadsheet-header h1 { font-size: 19px; margin: 0 0 3px; }
+    .broadsheet-meta { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px 16px; margin: 10px 0; }
+    .broadsheet-table { border-collapse: collapse; width: 100%; table-layout: auto; }
+    .broadsheet-table th, .broadsheet-table td { border: 1px solid #9ba8a5; padding: 4px 5px; text-align: center; font-size: 12px; }
+    .broadsheet-table th { background: #e8f0ed; font-size: 11px; }
+    .broadsheet-table td.student-name { min-width: 130px; text-align: left; white-space: nowrap; }
+    .broadsheet-table .subject-column { min-width: 70px; }
+    .score-breakdown { display: flex; flex-direction: column; line-height: 1.25; white-space: nowrap; }
+    .teacher-signatures { display: grid; grid-template-columns: 1fr 1fr; gap: 25px; margin-top: 20px; }
+    .signature-line { border-top: 1px solid #333; margin-top: 22px; padding-top: 4px; }
+    @media print {
+        .no-print, .sidebar, .mobile-bottom-nav, nav, footer { display: none !important; }
+        .container-fluid, .content, .layout { margin: 0 !important; padding: 0 !important; width: 100% !important; max-width: none !important; }
+        .broadsheet { font-size: 10pt; }
+        .broadsheet-table th, .broadsheet-table td { padding: 3px 4px; font-size: 9pt; }
+        .broadsheet-table th { font-size: 9pt; }
+        .broadsheet-table .subject-column { min-width: 0; width: 65px; }
+        .broadsheet-table td.student-name { min-width: 115px; white-space: normal; }
+        .score-breakdown { font-size: 8.5pt; }
+        .broadsheet-header h1 { font-size: 16px; }
+        tr { break-inside: avoid; }
+    }
+</style>
+{% endblock %}
 
 {% block content %}
-<div class="container-fluid mt-3 mb-5">
+<div class="container-fluid mt-3 mb-5 broadsheet">
     <!-- Control Buttons -->
     <div class="no-print mb-3">
         <div class="d-flex gap-2">
             <button class="btn btn-primary" onclick="window.print()">
                 🖨️ Print Broadsheet
             </button>
+            <a class="btn btn-outline-primary" href="{% url 'select_broadsheet' %}?school_class={{ school_class.pk }}&academic_session={{ academic_session }}&term={{ term.pk }}&score_filter={{ score_filter }}{% if show_decision %}&show_decision=1{% endif %}{% if show_breakdown %}&show_breakdown=1{% endif %}">
+                Change Filters
+            </a>
             <a href="{% url 'results_home' %}" class="btn btn-secondary">
                 ← Back
             </a>
@@ -21,122 +54,108 @@
     <!-- Broadsheet Container -->
     <div class="broadsheet-container">
         <!-- Header -->
-        <div style="text-align: center; margin-bottom: 15px;">
-            <h2 style="margin: 0; color: #2c3e50; font-size: 18px; font-weight: bold;">DAARUL BAYAAN SCHOOL</h2>
-            <p style="margin: 3px 0; font-size: 11px; color: #666;">CLASS BROADSHEET / RESULT SUMMARY</p>
+        <div class="broadsheet-header">
+            <h1>CLASS BROADSHEET / RESULT SUMMARY</h1>
         </div>
 
-        <!-- Class Information -->
-        <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; margin-bottom: 15px; font-size: 11px;">
+        <div class="broadsheet-meta">
             <div><strong>Class:</strong> {{ school_class }}</div>
-            <div><strong>Term:</strong> {{ term.name }}</div>
-            <div><strong>Session:</strong> {% now 'Y' %}</div>
+            <div><strong>Term:</strong> {{ term.display_name }}</div>
+            <div><strong>Session:</strong> {{ term.academic_year }}</div>
+            <div><strong>School Opens:</strong> {{ term_start_date|date:'d/m/Y'|default:'N/A' }}</div>
+            <div><strong>School Closes:</strong> {{ term_end_date|date:'d/m/Y'|default:'N/A' }}</div>
+            <div><strong>Class Teacher:</strong>
+                {% for assignment in class_teachers %}{% if assignment.is_class_teacher %}{{ assignment.teacher.user.get_full_name|default:assignment.teacher.user.username }}{% if not forloop.last %}, {% endif %}{% endif %}{% empty %}Not assigned{% endfor %}
+            </div>
         </div>
 
         <!-- Main Broadsheet Table -->
-        <div style="overflow-x: auto; font-size: 9px;">
-            <table style="width: 100%; border-collapse: collapse;">
+        <div>
+            <table class="broadsheet-table">
                 <thead>
-                    <tr style="background: #2c3e50; color: white;">
-                        <th style="width: 8%; padding: 6px; text-align: center;">No.</th>
-                        <th style="width: 20%; padding: 6px; text-align: left;">Student Name</th>
-                        <th style="width: 10%; padding: 6px; text-align: center;">Admission</th>
-                        
-                        <!-- Subject Headers -->
+                    <tr>
+                        <th>No.</th>
+                        <th>Student Name</th>
+                        <th>Admission No.</th>
                         {% for subject in class_subjects %}
-                            <th style="width: 5%; padding: 3px; text-align: center; background: #34495e;">{{ subject.subject.name|truncatewords:1 }}</th>
+                            <th class="subject-column">{{ subject.subject.name|truncatewords:2 }}</th>
                         {% endfor %}
-                        
-                        <th style="width: 8%; padding: 6px; text-align: center; background: #27ae60;">Total</th>
-                        <th style="width: 8%; padding: 6px; text-align: center; background: #27ae60;">Avg</th>
-                        <th style="width: 5%; padding: 6px; text-align: center; background: #e74c3c;">Pos</th>
+                        <th>Total</th>
+                        <th>Average</th>
+                        <th>Grade</th>
+                        <th>Remark</th>
+                        {% if show_decision %}<th>Decision</th>{% endif %}
                     </tr>
                 </thead>
                 <tbody>
                     {% for item in broadsheet_data %}
                     <tr>
-                        <!-- Row Number -->
-                        <td style="text-align: center; padding: 4px;">{{ forloop.counter }}</td>
-                        
-                        <!-- Student Name -->
-                        <td style="padding: 4px; text-align: left;">
-                            <strong>{{ item.student.full_name }}</strong>
-                        </td>
-                        
-                        <!-- Admission No -->
-                        <td style="text-align: center; padding: 4px; font-size: 8px;">{{ item.student.admission_no }}</td>
-                        
-                        <!-- Subject Scores -->
+                        <td>{{ forloop.counter }}</td>
+                        <td class="student-name">{{ item.student.full_name }}</td>
+                        <td>{{ item.student.admission_no }}</td>
                         {% for subject in class_subjects %}
-                            <td style="text-align: center; padding: 3px; background: 
+                            <td class="subject-column">
                                 {% if item.subject_scores|get_item:subject.subject.name %}
-                                    {% if item.subject_scores|get_item:subject.subject.name|get_item:'grade' == 'A' %}#d4edda
-                                    {% elif item.subject_scores|get_item:subject.subject.name|get_item:'grade' == 'B' %}#d1ecf1
-                                    {% elif item.subject_scores|get_item:subject.subject.name|get_item:'grade' == 'C' %}#fff3cd
-                                    {% elif item.subject_scores|get_item:subject.subject.name|get_item:'grade' == 'D' %}#f8d7da
-                                    {% else %}white{% endif %}
-                                {% endif %};">
-                                {% if item.subject_scores|get_item:subject.subject.name %}
-                                    <strong>{{ item.subject_scores|get_item:subject.subject.name|get_item:'total_score'|floatformat:0 }}<br>({{ item.subject_scores|get_item:subject.subject.name|get_item:'grade' }})</strong>
+                                    {% if show_breakdown %}
+                                    <div class="score-breakdown">
+                                        <span>Test: {{ item.subject_scores|get_item:subject.subject.name|get_item:'test_score'|default_if_none:'-'|floatformat:1 }}</span>
+                                        <span>Exam: {{ item.subject_scores|get_item:subject.subject.name|get_item:'exam_score'|default_if_none:'-'|floatformat:1 }}</span>
+                                        <strong>Total: {{ item.subject_scores|get_item:subject.subject.name|get_item:'total_score'|default_if_none:'-'|floatformat:1 }}</strong>
+                                    </div>
+                                    {% else %}
+                                    {{ item.subject_scores|get_item:subject.subject.name|get_item:'total_score'|floatformat:1 }} ({{ item.subject_scores|get_item:subject.subject.name|get_item:'grade' }})
+                                    {% endif %}
                                 {% else %}
-                                    —
+                                    -
                                 {% endif %}
                             </td>
                         {% endfor %}
-                        
-                        <!-- Total Score -->
-                        <td style="text-align: center; padding: 4px; background: #e8f8f5; font-weight: bold;">
+                        <td>
                             {% if item.term_result %}
                                 {{ item.term_result.total_score|floatformat:1 }}
                             {% else %}
-                                —
+                                -
                             {% endif %}
                         </td>
-                        
-                        <!-- Average Score -->
-                        <td style="text-align: center; padding: 4px; background: #e8f8f5; font-weight: bold;">
-                            {% if item.term_result %}
-                                {{ item.term_result.average_score|floatformat:1 }}
+                        <td>
+                            {% if item.average_percentage is not None %}
+                                {{ item.average_percentage|floatformat:1 }}%
                             {% else %}
-                                —
+                                -
                             {% endif %}
                         </td>
-                        
-                        <!-- Position -->
-                        <td style="text-align: center; padding: 4px; background: 
-                            {% if item.term_result.position <= 3 %}#fff3cd{% else %}white{% endif %};
-                            font-weight: bold; font-size: 11px;">
-                            {% if item.term_result %}
-                                {{ item.term_result.position }}/{{ item.term_result.class_size }}
-                            {% else %}
-                                —
-                            {% endif %}
-                        </td>
+                        <td>{% if item.term_result %}{{ item.term_result.overall_grade|default:'-' }}{% else %}-{% endif %}</td>
+                        <td>{% if item.term_result %}{{ item.term_result.overall_remark|default:'-' }}{% else %}-{% endif %}</td>
+                        {% if show_decision %}<td>{{ item.decision }}</td>{% endif %}
                     </tr>
                     {% endfor %}
                 </tbody>
             </table>
         </div>
 
-        <!-- Footer Stats -->
-        <div style="margin-top: 15px; padding-top: 10px; border-top: 2px solid #2c3e50; font-size: 10px;">
-            <div style="display: grid; grid-template-columns: 1fr 1fr 1fr 1fr; gap: 10px;">
-                <div>
-                    <p style="margin: 0; color: #666;"><strong>Total Students:</strong> {{ broadsheet_data|length }}</p>
-                </div>
-                <div>
-                    <p style="margin: 0; color: #666;"><strong>Total Subjects:</strong> {{ class_subjects|length }}</p>
-                </div>
-                <div>
-                    <p style="margin: 0; color: #666;"><strong>Grade Scale:</strong> A(80-100) B(70-79) C(60-69) D(50-59)</p>
-                </div>
-                <div>
-                    <p style="margin: 0; color: #666;"><strong>Printed:</strong> {% now 'd/m/Y H:i' %}</p>
-                </div>
+        <section class="mt-3" aria-label="Class performance summary">
+            <h2 class="h6">Class Summary</h2>
+            <div class="broadsheet-meta">
+                <div><strong>Students with 50% and above:</strong> {{ broadsheet_stats.above_50 }}</div>
+                <div><strong>Students below 50%:</strong> {{ broadsheet_stats.below_50 }}</div>
+                <div><strong>Promoted:</strong> {{ broadsheet_stats.promoted }}</div>
+                <div><strong>Repeated:</strong> {{ broadsheet_stats.repeated }}</div>
             </div>
+        </section>
+
+        <!-- Footer Stats -->
+        <div class="mt-3 small">
+            <strong>Students shown:</strong> {{ broadsheet_data|length }}
+            <span class="ms-3"><strong>Subjects:</strong> {{ class_subjects|length }}</span>
+            <span class="ms-3"><strong>Class teachers:</strong>
+                {% for assignment in class_teachers %}{{ assignment.teacher.user.get_full_name|default:assignment.teacher.user.username }} ({{ assignment.subject.name }}){% if not forloop.last %}, {% endif %}{% empty %}Not assigned{% endfor %}
+            </span>
+            <span class="ms-3"><strong>Generated:</strong> {% now 'd/m/Y H:i' %}</span>
+        </div>
+        <div class="teacher-signatures">
+            <div class="signature-line">Class Teacher's Signature</div>
+            <div class="signature-line">Head Teacher's Signature</div>
         </div>
     </div>
 </div>
-
-<script>
 {% endblock %}

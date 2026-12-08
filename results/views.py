@@ -1,6 +1,7 @@
 import math
 from datetime import date
 from decimal import Decimal, InvalidOperation
+from urllib.parse import urlencode
 
 from django.shortcuts import render, get_object_or_404, redirect
 from django.urls import reverse
@@ -9,12 +10,13 @@ from django.contrib import messages
 from django.http import HttpResponse
 from django.template.loader import get_template
 from django.db.models import Avg, Count, Sum, Q, Max, Min
+from django.db.models.functions import Lower
 from django.views.generic import TemplateView, ListView
 from django.utils.decorators import method_decorator
 from students.models import Student
 from exams.models import Term, ClassSubject
 from school_classes.models import SchoolClasses, ClassTeacher, Teacher
-from attendance.models import AttendanceRecord
+from attendance.models import AttendanceRecord, AttendanceSession
 from .models import (
     StudentResult, TermResult, ResultTemplate,
     GradeScale, Promotion, ReportCardComment, StudentConduct,
@@ -144,6 +146,7 @@ def results_home(request):
     context = {
         'active_terms': active_terms,
         'classes_with_results': classes_with_results,
+        'can_manage_broadsheets': request.user.is_superuser or user_is_tenant_admin(request.user),
     }
 
     return render(request, 'results/results_home.html', context)
@@ -246,7 +249,16 @@ def report_card_student_list(request, class_id, term_id):
         except Student.DoesNotExist:
             selected_student_id = ''
 
+    if selected_term and academic_session and selected_term.academic_year != academic_session:
+        selected_term = None
+        selected_term_id = ''
+
     display_term = selected_term or term
+    if academic_session and not selected_term:
+        display_term = Term.objects.filter(
+            academic_year=academic_session,
+            name=term.name,
+        ).first()
 
     # Check if result template exists for the current display term
     try:
@@ -262,29 +274,39 @@ def report_card_student_list(request, class_id, term_id):
     # Build the student list from the selected filters
     student_results_qs = StudentResult.objects.filter(
         class_subject__school_class=school_class,
-        percentage__isnull=False,
+        result_template__school_class=school_class,
     )
-    if academic_session:
-        student_results_qs = student_results_qs.filter(term__academic_year=academic_session)
-    if selected_term:
-        student_results_qs = student_results_qs.filter(term=selected_term)
-    elif display_term:
+    if display_term:
         student_results_qs = student_results_qs.filter(term=display_term)
+    else:
+        student_results_qs = student_results_qs.none()
     if selected_student:
         student_results_qs = student_results_qs.filter(student=selected_student)
 
-    student_ids = list(student_results_qs.values_list('student_id', flat=True).distinct())
+    student_ids = set(student_results_qs.values_list('student_id', flat=True).distinct())
+    if display_term:
+        student_ids.update(TermResult.objects.filter(
+            term=display_term,
+            result_template__school_class=school_class,
+        ).values_list('student_id', flat=True))
     students_base = Student.objects.filter(
         Q(student_class=school_class, status='active') |
         Q(results__class_subject__school_class=school_class) |
         Q(term_results__result_template__school_class=school_class)
     ).distinct()
 
+    has_historical_filter = bool(academic_session or selected_term_id)
+    if selected_student and selected_student.id not in student_ids:
+        selected_student = None
+        selected_student_id = ''
+
     if selected_student:
         students = students_base.filter(pk=selected_student.id).order_by('surname', 'other_names')
+    elif has_historical_filter:
+        students = Student.objects.filter(pk__in=student_ids).order_by('surname', 'other_names')
     elif student_ids:
         students = students_base.filter(pk__in=student_ids).order_by('surname', 'other_names')
-    elif academic_session or selected_term_id or selected_student_id:
+    elif selected_student_id or not display_term:
         students = Student.objects.none()
     else:
         students = students_base.filter(
@@ -306,12 +328,13 @@ def report_card_student_list(request, class_id, term_id):
 
     chart_results = StudentResult.objects.filter(
         class_subject__school_class=school_class,
+        result_template__school_class=school_class,
         percentage__isnull=False,
     )
-    if academic_session:
-        chart_results = chart_results.filter(term__academic_year=academic_session)
-    if selected_term:
-        chart_results = chart_results.filter(term=selected_term)
+    if display_term:
+        chart_results = chart_results.filter(term=display_term)
+    else:
+        chart_results = chart_results.none()
     if selected_student:
         chart_results = chart_results.filter(student=selected_student)
 
@@ -382,10 +405,13 @@ def report_card_student_list(request, class_id, term_id):
         'result_template': result_template,
         'academic_sessions': Term.objects.order_by('academic_year').values_list('academic_year', flat=True).distinct(),
         'selected_academic_session': academic_session,
-        'students_for_filter': students_base.order_by('surname', 'other_names'),
+        'students_for_filter': (
+            Student.objects.filter(pk__in=student_ids).order_by('surname', 'other_names')
+            if has_historical_filter else students_base.order_by('surname', 'other_names')
+        ),
         'selected_student': selected_student,
         'selected_student_id': selected_student_id,
-        'terms': Term.objects.order_by('academic_year', 'name'),
+        'terms': Term.objects.filter(academic_year=academic_session).order_by('name') if academic_session else Term.objects.order_by('academic_year', 'name'),
         'selected_term': selected_term_id,
         'performance_summary': performance_summary,
         'performance_by_term': list(performance_by_term),
@@ -580,8 +606,10 @@ def student_report_card(request, student_id, term_id):
     ).first()
 
     # Attendance summary for the term
+    attendance_class = result_template.school_class if result_template else student.student_class
     attendance_records = AttendanceRecord.objects.filter(
         student=student,
+        school_class=attendance_class,
         date__gte=term.start_date,
         date__lte=term.end_date
     ) if term.start_date and term.end_date else AttendanceRecord.objects.none()
@@ -604,10 +632,22 @@ def student_report_card(request, student_id, term_id):
         payments = []
 
     # Calculate automatic attendance if records exist
-    attendance_sessions = attendance_records.count()
+    attendance_sessions = attendance_records.values('date').distinct().count()
     attended_sessions = sum(record.present_sessions for record in attendance_records)
     total_sessions = attendance_sessions * 2
-    attendance_percentage = round((attended_sessions / total_sessions) * 100, 2) if total_sessions > 0 else None
+    attendance_days_opened = AttendanceSession.objects.filter(
+        school_class=attendance_class,
+        date__gte=term.start_date,
+        date__lte=term.end_date,
+        day_type='school_day',
+    ).values('date').distinct().count() if term.start_date and term.end_date else 0
+    if attendance_days_opened == 0:
+        attendance_days_opened = attendance_sessions
+    attendance_days_present = attendance_records.filter(present=True).values('date').distinct().count()
+    attendance_days_absent = max(attendance_days_opened - attendance_days_present, 0)
+    attendance_percentage = round(
+        attendance_days_present / attendance_days_opened * 100, 2
+    ) if attendance_days_opened > 0 else None
 
     # Fallback to manual override stored on StudentConduct when automatic data missing
     if (attendance_percentage is None or attendance_sessions == 0) and student_conduct:
@@ -616,14 +656,18 @@ def student_report_card(request, student_id, term_id):
             attended_sessions = student_conduct.manual_attendance_sessions_attended or attended_sessions
             total_sessions = student_conduct.manual_attendance_total_sessions or total_sessions
             attendance_sessions = student_conduct.manual_attendance_days_marked or attendance_sessions
+            attendance_days_opened = student_conduct.manual_attendance_days_marked or attendance_days_opened
+            attendance_days_present = (attended_sessions + 1) // 2
+            attendance_days_absent = max(attendance_days_opened - attendance_days_present, 0)
 
     # Determine whether we have attendance data to show (automatic or manual)
-    has_attendance = (attendance_sessions > 0) or (
+    has_attendance = attendance_days_opened > 0 or (attendance_sessions > 0) or (
         student_conduct is not None and getattr(student_conduct, 'manual_attendance_percentage', None) is not None
     ) or (attendance_percentage is not None)
 
     context = {
         'student': student,
+        'report_card_class': result_template.school_class if result_template else student.student_class,
         'term': term,
         'result_template': result_template,
         'results': results,
@@ -631,6 +675,9 @@ def student_report_card(request, student_id, term_id):
         'student_conduct': student_conduct,
         'attendance_records': attendance_records,
         'attendance_sessions': attendance_sessions,
+        'attendance_days_opened': attendance_days_opened,
+        'attendance_days_present': attendance_days_present,
+        'attendance_days_absent': attendance_days_absent,
         'attendance_total_sessions': total_sessions,
         'attended_sessions': attended_sessions,
         'attendance_percentage': attendance_percentage,
@@ -653,6 +700,54 @@ def student_report_card(request, student_id, term_id):
 
 
 @login_required
+def select_broadsheet(request):
+    """Let administrators select a class, session, and term for a broadsheet."""
+    if not (request.user.is_superuser or user_is_tenant_admin(request.user)):
+        messages.error(request, 'Only administrators can generate class broadsheets.')
+        return redirect('home')
+
+    classes = SchoolClasses.objects.all().order_by('class_name')
+    terms = Term.objects.order_by('academic_year', 'name')
+    sessions = Term.objects.order_by('academic_year').values_list(
+        'academic_year', flat=True
+    ).distinct()
+
+    class_id = request.GET.get('school_class', '').strip()
+    term_id = request.GET.get('term', '').strip()
+    academic_session = request.GET.get('academic_session', '').strip()
+
+    if class_id or term_id or academic_session:
+        selected_class = classes.filter(pk=class_id).first()
+        selected_term = terms.filter(pk=term_id).first()
+        if not selected_class or not selected_term or not academic_session:
+            messages.error(request, 'Select a class, academic session, and term.')
+        elif selected_term.academic_year != academic_session:
+            messages.error(request, 'The selected term does not belong to that academic session.')
+        else:
+            query = {'academic_session': academic_session}
+            score_filter = request.GET.get('score_filter', 'all').strip()
+            if score_filter in ('above', 'below'):
+                query['score_filter'] = score_filter
+            if request.GET.get('show_decision') == '1':
+                query['show_decision'] = '1'
+            if request.GET.get('show_breakdown') == '1':
+                query['show_breakdown'] = '1'
+            return redirect(f"{reverse('broadsheet', args=[selected_class.pk, selected_term.pk])}?{urlencode(query)}")
+
+    return render(request, 'results/select_broadsheet.html', {
+        'classes': classes,
+        'terms': terms,
+        'sessions': sessions,
+        'selected_class_id': class_id,
+        'selected_term_id': term_id,
+        'selected_academic_session': academic_session,
+        'score_filter': request.GET.get('score_filter', 'all'),
+        'show_decision': request.GET.get('show_decision') == '1',
+        'show_breakdown': request.GET.get('show_breakdown') == '1',
+    })
+
+
+@login_required
 def broadsheet(request, class_id, term_id):
     """Generate printable broadsheet for a class"""
     if not (request.user.is_superuser or user_is_tenant_admin(request.user) or user_is_staff(request.user)):
@@ -661,57 +756,54 @@ def broadsheet(request, class_id, term_id):
 
     school_class = get_object_or_404(SchoolClasses, pk=class_id)
     term = get_object_or_404(Term, pk=term_id)
+    academic_session = request.GET.get('academic_session', '').strip()
+    score_filter = request.GET.get('score_filter', 'all').strip()
+    if score_filter not in ('all', 'above', 'below'):
+        score_filter = 'all'
+    show_decision = request.GET.get('show_decision') == '1'
+    show_breakdown = request.GET.get('show_breakdown') == '1'
+
+    if academic_session and term.academic_year != academic_session:
+        messages.error(request, 'The selected term does not belong to that academic session.')
+        return redirect('select_broadsheet')
+    academic_session = academic_session or term.academic_year
 
     # Get result template
-    try:
-        result_template = ResultTemplate.objects.get(
-            school_class=school_class,
-            term=term,
-            is_active=True
-        )
-    except ResultTemplate.DoesNotExist:
+    result_template = ResultTemplate.objects.filter(
+        school_class=school_class,
+        term=term,
+        is_active=True,
+    ).first()
+    if not result_template:
         messages.error(request, f'No result template found for {school_class} - {term}')
         return redirect('results_home')
-
-    # Allow optional filtering by academic session / term via GET params
-    academic_session = request.GET.get('academic_session', '').strip()
-    term_param = request.GET.get('term', '').strip()
-    if term_param:
-        # override term if a GET term param is provided
-        try:
-            term = Term.objects.get(pk=term_param)
-        except Term.DoesNotExist:
-            pass
 
     # Get all subjects for this class
     class_subjects = ClassSubject.objects.filter(
         school_class=school_class
     ).select_related('subject').order_by('order')
 
-    # Get all students
+    # Include historical students promoted out of this class after this term.
     students = Student.objects.filter(
-        student_class=school_class,
-        status='active'
-    ).order_by('surname', 'other_names')
+        Q(student_class=school_class, status='active') |
+        Q(results__class_subject__school_class=school_class, results__term=term) |
+        Q(term_results__term=term, term_results__result_template__school_class=school_class)
+    ).distinct().order_by(Lower('surname'), Lower('other_names'), 'admission_no')
 
-    # Build broadsheet data (respect filters)
+    # Build broadsheet rows from the selected term only.
     broadsheet_data = []
-
-    # Build a base StudentResult queryset for aggregation and per-student lookups
     base_results_qs = StudentResult.objects.filter(
+        term=term,
         result_template=result_template,
         class_subject__school_class=school_class
     )
-    if academic_session:
-        base_results_qs = base_results_qs.filter(term__academic_year=academic_session)
-    if term:
-        base_results_qs = base_results_qs.filter(term=term)
 
     for student in students:
         student_data = {
             'student': student,
             'subject_scores': {},
             'term_result': None,
+            'decision': '',
         }
 
         # Get results for each subject for this student
@@ -732,16 +824,51 @@ def broadsheet(request, class_id, term_id):
                 student_data['subject_scores'][class_subject.subject.name] = None
 
         # Get term result
-        term_result = TermResult.objects.filter(
-            student=student,
-            term=term,
-            result_template=result_template
-        ).first()
-        if term_result and not term_result.is_complete:
+        student_results = base_results_qs.filter(student=student)
+        term_result = TermResult.objects.filter(student=student, term=term).first()
+        if not term_result and student_results.exists():
+            term_result = TermResult.objects.create(
+                student=student,
+                term=term,
+                result_template=result_template,
+            )
+        if term_result and student_results.exists() and not term_result.is_complete:
             term_result.calculate_aggregates()
         student_data['term_result'] = term_result
-
+        average = term_result.average_percentage if term_result and term_result.average_percentage is not None else student_results.filter(
+            student=student,
+            percentage__isnull=False,
+        ).aggregate(avg=Avg('percentage'))['avg']
+        student_data['average_percentage'] = average
+        student_data['decision'] = (
+            'Promoted' if average is not None and average >= 50 else
+            'Repeat' if average is not None else
+            'N/A'
+        )
         broadsheet_data.append(student_data)
+
+    completed_averages = [
+        item['average_percentage']
+        for item in broadsheet_data
+        if item['average_percentage'] is not None
+    ]
+    broadsheet_stats = {
+        'above_50': sum(average >= 50 for average in completed_averages),
+        'below_50': sum(average < 50 for average in completed_averages),
+        'promoted': sum(average >= 50 for average in completed_averages),
+        'repeated': sum(average < 50 for average in completed_averages),
+    }
+
+    if score_filter == 'above':
+        broadsheet_data = [
+            item for item in broadsheet_data
+            if item['average_percentage'] is not None and item['average_percentage'] >= 50
+        ]
+    elif score_filter == 'below':
+        broadsheet_data = [
+            item for item in broadsheet_data
+            if item['average_percentage'] is not None and item['average_percentage'] < 50
+        ]
 
     # Aggregate performance summary for the class using the filtered results
     published_results = base_results_qs.filter(percentage__isnull=False)
@@ -758,13 +885,25 @@ def broadsheet(request, class_id, term_id):
     top_subjects = published_results.values('class_subject__subject__name').annotate(
         avg_percentage=Avg('percentage')
     ).order_by('-avg_percentage')[:5]
+    class_teachers = ClassTeacher.objects.filter(
+        school_class=school_class,
+        is_active=True,
+    ).select_related('teacher__user', 'subject').order_by('-is_class_teacher', 'teacher__user__last_name')
 
     context = {
         'school_class': school_class,
         'term': term,
+        'academic_session': academic_session,
+        'term_start_date': term.start_date,
+        'term_end_date': term.end_date,
         'result_template': result_template,
         'class_subjects': class_subjects,
         'broadsheet_data': broadsheet_data,
+        'class_teachers': class_teachers,
+        'score_filter': score_filter,
+        'show_decision': show_decision,
+        'show_breakdown': show_breakdown,
+        'broadsheet_stats': broadsheet_stats,
         'academic_sessions': Term.objects.filter(termresult__result_template__school_class=school_class).order_by('academic_year').values_list('academic_year', flat=True).distinct(),
         'selected_academic_session': academic_session,
         'selected_term': term.id if term else '',
@@ -1497,11 +1636,12 @@ def teacher_class_results(request, class_id, term_id):
         messages.error(request, f'No result template found for {school_class} - {term}')
         return redirect('teacher_results_list')
 
-    # Get students in class
+    # Include students who have results for this class and term, even if promoted.
     students = Student.objects.filter(
-        student_class=school_class,
-        status='active'
-    ).order_by('surname', 'other_names')
+        Q(student_class=school_class, status='active') |
+        Q(results__class_subject__school_class=school_class, results__term=term) |
+        Q(term_results__term=term, term_results__result_template__school_class=school_class)
+    ).distinct().order_by('surname', 'other_names')
 
     # Get results for each student
     student_results = []

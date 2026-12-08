@@ -31,7 +31,7 @@
                                     <select class="form-control" id="term_select" required>
                                         <option value="">-- Select Term --</option>
                                         {% for term in terms %}
-                                        <option value="{{ term.id }}">{{ term.name }}</option>
+                                        <option value="{{ term.id }}">{{ term.display_name }} ({{ term.academic_year }})</option>
                                         {% endfor %}
                                     </select>
                                 </div>

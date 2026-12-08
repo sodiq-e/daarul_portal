@@ -26,7 +26,6 @@
                                     <th class="text-center">{{ subject.subject.name|truncatewords:3 }}</th>
                                     {% endfor %}
                                     <th>Total</th>
-                                    <th>Pos</th>
                                     <th>Grade</th>
                                 </tr>
                             </thead>
@@ -47,13 +46,6 @@
                                     <td class="text-center fw-bold">
                                         {% if data.term_result %}
                                             {{ data.term_result.total_score }}
-                                        {% else %}
-                                            -
-                                        {% endif %}
-                                    </td>
-                                    <td class="text-center">
-                                        {% if data.term_result %}
-                                            {{ data.term_result.position }}
                                         {% else %}
                                             -
                                         {% endif %}

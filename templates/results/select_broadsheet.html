@@ -1,0 +1,78 @@
+{% extends 'base.html' %}
+
+{% block title %}Generate Broadsheet{% endblock %}
+
+{% block content %}
+<div class="container mt-4">
+    <div class="row justify-content-center">
+        <div class="col-lg-8">
+            <div class="d-flex justify-content-between align-items-center mb-3">
+                <h2 class="mb-0">Generate Class Broadsheet</h2>
+                <a href="{% url 'results_home' %}" class="btn btn-outline-secondary">Back to Results</a>
+            </div>
+            {% if messages %}
+                {% for message in messages %}
+                <div class="alert alert-{{ message.tags }}">{{ message }}</div>
+                {% endfor %}
+            {% endif %}
+            <form method="get" class="border rounded p-4 bg-white">
+                <div class="mb-3">
+                    <label class="form-label" for="school-class">Class</label>
+                    <select class="form-select" name="school_class" id="school-class" required>
+                        <option value="">Select class</option>
+                        {% for class in classes %}
+                        <option value="{{ class.pk }}" {% if selected_class_id == class.pk|stringformat:'s' %}selected{% endif %}>{{ class.class_name }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="row">
+                    <div class="col-md-6 mb-3">
+                        <label class="form-label" for="academic-session">Academic session</label>
+                        <select class="form-select" name="academic_session" id="academic-session" required>
+                            <option value="">Select session</option>
+                            {% for session in sessions %}
+                            <option value="{{ session }}" {% if selected_academic_session == session %}selected{% endif %}>{{ session }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="col-md-6 mb-3">
+                        <label class="form-label" for="term">Term</label>
+                        <select class="form-select" name="term" id="term" required>
+                            <option value="">Select term</option>
+                            {% for term in terms %}
+                            <option value="{{ term.pk }}" {% if selected_term_id == term.pk|stringformat:'s' %}selected{% endif %}>{{ term.display_name }} ({{ term.academic_year }})</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                </div>
+                <fieldset class="mb-3">
+                    <legend class="fs-6">Students to include</legend>
+                    <div class="form-check">
+                        <input class="form-check-input" type="radio" name="score_filter" id="all-students" value="all" {% if score_filter == 'all' %}checked{% endif %}>
+                        <label class="form-check-label" for="all-students">All students</label>
+                    </div>
+                    <div class="form-check">
+                        <input class="form-check-input" type="radio" name="score_filter" id="above-threshold" value="above" {% if score_filter == 'above' %}checked{% endif %}>
+                        <label class="form-check-label" for="above-threshold">Average 50% and above</label>
+                    </div>
+                    <div class="form-check">
+                        <input class="form-check-input" type="radio" name="score_filter" id="below-threshold" value="below" {% if score_filter == 'below' %}checked{% endif %}>
+                        <label class="form-check-label" for="below-threshold">Average below 50%</label>
+                    </div>
+                </fieldset>
+                <div class="form-check mb-4">
+                    <input class="form-check-input" type="checkbox" name="show_decision" id="show-decision" value="1" {% if show_decision %}checked{% endif %}>
+                    <label class="form-check-label" for="show-decision">Show Promoted / Repeat decision column</label>
+                </div>
+                <div class="form-check mb-4">
+                    <input class="form-check-input" type="checkbox" name="show_breakdown" id="show-breakdown" value="1" {% if show_breakdown %}checked{% endif %}>
+                    <label class="form-check-label" for="show-breakdown">Show Test, Exam, and Total for each subject</label>
+                </div>
+                <button type="submit" class="btn btn-primary">
+                    <i class="fas fa-table me-1"></i> Generate Broadsheet
+                </button>
+            </form>
+        </div>
+    </div>
+</div>
+{% endblock %}
