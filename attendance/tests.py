@@ -1,6 +1,7 @@
 from datetime import date
 
 from django.contrib.auth import get_user_model
+from django.contrib.auth.models import Group
 from django.test import RequestFactory, TestCase
 
 from exams.models import Term
@@ -32,6 +33,9 @@ class AttendanceDateSettingsTests(TestCase):
             password='secret123',
             email='attendance-settings-admin@example.com',
         )
+        self.admin.profile.is_approved = True
+        self.admin.profile.save()
+        self.admin.groups.add(Group.objects.create(name='Staff'))
         self.client.force_login(self.admin)
 
     def tearDown(self):
@@ -169,6 +173,48 @@ class AttendanceDateSettingsTests(TestCase):
         self.assertContains(response, 'First Term (2026/2027)')
         self.assertContains(response, 'Date fields can only narrow this term.')
 
+    def test_class_attendance_report_filters_by_term_and_shows_session_totals(self):
+        school_class = SchoolClasses.objects.create(class_name='Basic 2')
+        term = Term.objects.create(
+            name='first',
+            display_name='First Term',
+            academic_year='2026/2027',
+            start_date=date(2026, 9, 1),
+            end_date=date(2026, 12, 15),
+        )
+        student = Student.objects.create(
+            admission_no='ATT-REPORT-001',
+            surname='Report',
+            other_names='Student',
+            student_class=school_class,
+            status='active',
+        )
+        AttendanceRecord.objects.create(
+            student=student,
+            school_class=school_class,
+            date=date(2026, 9, 10),
+            morning_present=True,
+            afternoon_present=False,
+        )
+        AttendanceRecord.objects.create(
+            student=student,
+            school_class=school_class,
+            date=date(2026, 12, 20),
+            morning_present=True,
+            afternoon_present=True,
+        )
+
+        response = self.client.get(
+            '/attendance/report/',
+            {'class_id': school_class.pk, 'term_id': term.pk},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'Primary period: <strong>First Term (2026/2027)</strong>')
+        self.assertContains(response, 'Available Sessions')
+        self.assertContains(response, 'Sep 10, 2026')
+        self.assertNotContains(response, 'Dec 20, 2026')
+
 
 class CountedAttendanceDayTests(TestCase):
     def setUp(self):
@@ -264,14 +310,18 @@ class CountedAttendanceDayTests(TestCase):
         )
 
     def test_report_card_counts_enabled_morning_and_afternoon_sessions(self):
+        all_absent_date = date(2026, 9, 6)
         attendance_date = date(2026, 9, 7)
+        self.add_session(all_absent_date)
+        for student in self.students:
+            self.add_record(student, all_absent_date)
         self.add_session(attendance_date)
         self.add_record(self.students[0], attendance_date, morning=True, afternoon=False)
 
         summary = get_report_card_attendance(
             self.students[0],
             self.school_class,
-            attendance_date,
+            all_absent_date,
             attendance_date,
         )
 
@@ -303,6 +353,12 @@ class CountedAttendanceDayTests(TestCase):
             start_date=date(2026, 9, 1),
             end_date=date(2026, 12, 15),
         )
+        for attendance_date in (
+            date(2026, 8, 31),
+            date(2026, 9, 15),
+            date(2026, 10, 2),
+        ):
+            self.add_record(self.students[0], attendance_date, morning=True, afternoon=True)
         request = RequestFactory().get(
             '/attendance/report/',
             {
@@ -321,4 +377,7 @@ class CountedAttendanceDayTests(TestCase):
         self.assertEqual(period_filter['selected_term'], term)
         self.assertEqual(period_filter['period_start'], date(2026, 9, 1))
         self.assertEqual(period_filter['period_end'], date(2026, 10, 1))
-        self.assertEqual(matching_records.count(), 0)
+        self.assertEqual(
+            list(matching_records.values_list('date', flat=True)),
+            [date(2026, 9, 15)],
+        )
