@@ -16,7 +16,8 @@ from django.utils.decorators import method_decorator
 from students.models import Student
 from exams.models import Term, ClassSubject
 from school_classes.models import SchoolClasses, ClassTeacher, Teacher
-from attendance.models import AttendanceRecord, AttendanceSession
+from attendance.models import AttendanceRecord
+from attendance.services import get_report_card_attendance
 from .models import (
     StudentResult, TermResult, ResultTemplate,
     GradeScale, Promotion, ReportCardComment, StudentConduct,
@@ -631,39 +632,15 @@ def student_report_card(request, student_id, term_id):
         invoices = []
         payments = []
 
-    # Calculate automatic attendance if records exist
-    attendance_sessions = attendance_records.values('date').distinct().count()
-    attended_sessions = sum(record.present_sessions for record in attendance_records)
-    total_sessions = attendance_sessions * 2
-    attendance_days_opened = AttendanceSession.objects.filter(
-        school_class=attendance_class,
-        date__gte=term.start_date,
-        date__lte=term.end_date,
-        day_type='school_day',
-    ).values('date').distinct().count() if term.start_date and term.end_date else 0
-    if attendance_days_opened == 0:
-        attendance_days_opened = attendance_sessions
-    attendance_days_present = attendance_records.filter(present=True).values('date').distinct().count()
-    attendance_days_absent = max(attendance_days_opened - attendance_days_present, 0)
-    attendance_percentage = round(
-        attendance_days_present / attendance_days_opened * 100, 2
-    ) if attendance_days_opened > 0 else None
-
-    # Fallback to manual override stored on StudentConduct when automatic data missing
-    if (attendance_percentage is None or attendance_sessions == 0) and student_conduct:
-        if student_conduct.manual_attendance_percentage is not None:
-            attendance_percentage = float(student_conduct.manual_attendance_percentage)
-            attended_sessions = student_conduct.manual_attendance_sessions_attended or attended_sessions
-            total_sessions = student_conduct.manual_attendance_total_sessions or total_sessions
-            attendance_sessions = student_conduct.manual_attendance_days_marked or attendance_sessions
-            attendance_days_opened = student_conduct.manual_attendance_days_marked or attendance_days_opened
-            attendance_days_present = (attended_sessions + 1) // 2
-            attendance_days_absent = max(attendance_days_opened - attendance_days_present, 0)
-
-    # Determine whether we have attendance data to show (automatic or manual)
-    has_attendance = attendance_days_opened > 0 or (attendance_sessions > 0) or (
-        student_conduct is not None and getattr(student_conduct, 'manual_attendance_percentage', None) is not None
-    ) or (attendance_percentage is not None)
+    attendance_summary = get_report_card_attendance(
+        student,
+        attendance_class,
+        term.start_date,
+        term.end_date,
+        student_conduct,
+    )
+    attendance_records = attendance_summary['records']
+    attendance_percentage = attendance_summary['percentage']
 
     context = {
         'student': student,
@@ -674,14 +651,11 @@ def student_report_card(request, student_id, term_id):
         'term_result': term_result,
         'student_conduct': student_conduct,
         'attendance_records': attendance_records,
-        'attendance_sessions': attendance_sessions,
-        'attendance_days_opened': attendance_days_opened,
-        'attendance_days_present': attendance_days_present,
-        'attendance_days_absent': attendance_days_absent,
-        'attendance_total_sessions': total_sessions,
-        'attended_sessions': attended_sessions,
+        'attendance_sessions_opened': attendance_summary['sessions_opened'],
+        'attendance_sessions_attended': attendance_summary['sessions_attended'],
+        'attendance_sessions_absent': attendance_summary['sessions_absent'],
         'attendance_percentage': attendance_percentage,
-        'has_attendance': has_attendance,
+        'has_attendance': attendance_summary['has_attendance'],
         'invoices': invoices,
         'payments': payments,
         'performance_summary': performance_summary,

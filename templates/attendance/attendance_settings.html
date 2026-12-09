@@ -7,7 +7,7 @@
     <div class="row mb-4">
         <div class="col-md-8">
             <h1>Attendance Settings</h1>
-            <p class="text-muted">Configure school attendance behavior, term restrictions, and reporting rules.</p>
+            <p class="text-muted">Configure school session and term dates, holidays, attendance rules, and reporting behavior.</p>
         </div>
         <div class="col-md-4 text-end">
             <a href="{% url 'admin_student_settings' %}" class="btn btn-secondary">Admin Student Attendance Stats</a>
@@ -56,6 +56,14 @@
                         </div>
                     </div>
                     <div class="col-md-6">
+                        <label class="form-label" for="id_school_session_start_date">{{ form.school_session_start_date.label }}</label>
+                        {{ form.school_session_start_date }}
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label" for="id_school_session_close_date">{{ form.school_session_close_date.label }}</label>
+                        {{ form.school_session_close_date }}
+                    </div>
+                    <div class="col-md-6">
                         <div class="form-check">
                             {{ form.school_has_morning_session }}
                             <label class="form-check-label" for="id_school_has_morning_session">{{ form.school_has_morning_session.label }}</label>
@@ -76,6 +84,7 @@
                         {{ form.attendance_calculation_method }}
                     </div>
                 </div>
+                <p class="text-muted small mt-2 mb-0">When term-date restriction is enabled, attendance marking is limited to this session range and the configured term dates. Leave both session dates blank to use term dates only.</p>
 
                 <hr class="my-4">
                 <h5 class="mb-1">School sessions</h5>
@@ -102,18 +111,59 @@
                     {% for error in field.errors %}<div class="text-danger small mt-1">{{ field.label }}: {{ error }}</div>{% endfor %}
                 {% endfor %}
                 <div class="mt-4">
-                    <button type="submit" class="btn btn-primary">Save Settings</button>
+                    <button type="submit" class="btn btn-primary">Save attendance settings</button>
                 </div>
             </form>
         </div>
     </div>
 
     <div class="card shadow-sm mb-4">
-        <div class="card-header bg-secondary text-white">
-            <h5 class="mb-0">Attendance Holidays Overview</h5>
+        <div class="card-header bg-primary text-white">
+            <h5 class="mb-0">School term dates</h5>
         </div>
         <div class="card-body">
-            <div class="row">
+            <p class="text-muted">Set when each term begins and ends. These dates determine the attendance period shown on term reports and can restrict attendance marking.</p>
+            <p class="alert alert-info">After entering term dates, click <strong>Save term dates</strong> below. The attendance settings button above saves only the general attendance rules and school-session dates.</p>
+            <form method="post">
+                {% csrf_token %}
+                {{ term_forms.management_form }}
+                {% if term_forms.non_form_errors %}<div class="alert alert-danger">{{ term_forms.non_form_errors }}</div>{% endif %}
+                {% for term_form in term_forms %}
+                    <div class="border rounded p-3 mb-3">
+                        <h6>{{ term_form.instance }}</h6>
+                        {{ term_form.id }}
+                        <div class="row g-3">
+                            <div class="col-md-4">
+                                <label class="form-label" for="{{ term_form.start_date.id_for_label }}">{{ term_form.start_date.label }}</label>
+                                {{ term_form.start_date }}
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label" for="{{ term_form.end_date.id_for_label }}">{{ term_form.end_date.label }}</label>
+                                {{ term_form.end_date }}
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label" for="{{ term_form.next_term_begins_date.id_for_label }}">{{ term_form.next_term_begins_date.label }}</label>
+                                {{ term_form.next_term_begins_date }}
+                            </div>
+                        </div>
+                        {% for error in term_form.non_field_errors %}<div class="text-danger small mt-2">{{ error }}</div>{% endfor %}
+                        {% for field in term_form %}{% for error in field.errors %}<div class="text-danger small mt-2">{{ field.label }}: {{ error }}</div>{% endfor %}{% endfor %}
+                    </div>
+                {% empty %}
+                    <div class="alert alert-info">No school terms have been created yet. Create terms before configuring attendance dates.</div>
+                {% endfor %}
+                {% if term_forms|length %}<button type="submit" name="save_term_dates" value="1" class="btn btn-primary">Save term dates</button>{% endif %}
+            </form>
+        </div>
+    </div>
+
+    <div class="card shadow-sm mb-4">
+        <div class="card-header bg-secondary text-white">
+            <h5 class="mb-0">School holidays and breaks</h5>
+        </div>
+        <div class="card-body">
+            <p class="text-muted">Active holidays are excluded from report-card school-open day totals. Add a date range, or deactivate an existing holiday without deleting it.</p>
+            <div class="row mb-4">
                 <div class="col-md-4">
                     <div class="p-3 bg-light rounded">
                         <h6>Active holidays</h6>
@@ -133,62 +183,62 @@
                     </div>
                 </div>
             </div>
-
-            {% if ongoing_holidays %}
-            <div class="mt-4">
-                <h6>Ongoing Holidays</h6>
-                <ul class="list-group">
-                    {% for holiday in ongoing_holidays %}
-                    <li class="list-group-item d-flex justify-content-between align-items-center">
-                        <div>
-
-                        <div class="card shadow-sm mb-4">
-                            <div class="card-header bg-primary text-white">
-                                <h5 class="mb-0">School term dates</h5>
+            <form method="post">
+                {% csrf_token %}
+                {{ holiday_forms.management_form }}
+                {% if holiday_forms.non_form_errors %}<div class="alert alert-danger">{{ holiday_forms.non_form_errors }}</div>{% endif %}
+                {% for holiday_form in holiday_forms %}
+                    <div class="border rounded p-3 mb-3">
+                        {% if holiday_form.instance.pk %}
+                            <h6>{{ holiday_form.instance.name }}</h6>
+                        {% else %}
+                            <h6>Add a holiday or break</h6>
+                        {% endif %}
+                        {{ holiday_form.id }}
+                        {% for error in holiday_form.non_field_errors %}<div class="alert alert-danger">{{ error }}</div>{% endfor %}
+                        <div class="row g-3">
+                            <div class="col-md-4">
+                                <label class="form-label" for="{{ holiday_form.name.id_for_label }}">Name</label>
+                                {{ holiday_form.name }}
                             </div>
-                            <div class="card-body">
-                                <p class="text-muted">Set when each school term begins and ends. Attendance date restrictions use these dates when enabled above.</p>
-                                <form method="post">
-                                    {% csrf_token %}
-                                    {{ term_forms.management_form }}
-                                    {% if term_forms.non_form_errors %}<div class="alert alert-danger">{{ term_forms.non_form_errors }}</div>{% endif %}
-                                    {% for term_form in term_forms %}
-                                        <div class="border rounded p-3 mb-3">
-                                            <h6>{{ term_form.instance }}</h6>
-                                            {{ term_form.id }}
-                                            <div class="row g-3">
-                                                <div class="col-md-4">
-                                                    <label class="form-label" for="{{ term_form.start_date.id_for_label }}">{{ term_form.start_date.label }}</label>
-                                                    {{ term_form.start_date }}
-                                                </div>
-                                                <div class="col-md-4">
-                                                    <label class="form-label" for="{{ term_form.end_date.id_for_label }}">{{ term_form.end_date.label }}</label>
-                                                    {{ term_form.end_date }}
-                                                </div>
-                                                <div class="col-md-4">
-                                                    <label class="form-label" for="{{ term_form.next_term_begins_date.id_for_label }}">{{ term_form.next_term_begins_date.label }}</label>
-                                                    {{ term_form.next_term_begins_date }}
-                                                </div>
-                                            </div>
-                                            {% for error in term_form.non_field_errors %}<div class="text-danger small mt-2">{{ error }}</div>{% endfor %}
-                                            {% for field in term_form %}{% for error in field.errors %}<div class="text-danger small mt-2">{{ field.label }}: {{ error }}</div>{% endfor %}{% endfor %}
-                                        </div>
-                                    {% empty %}
-                                        <div class="alert alert-info">No school terms have been created yet. Create terms before configuring attendance dates.</div>
-                                    {% endfor %}
-                                    {% if term_forms|length %}<button type="submit" name="save_term_dates" value="1" class="btn btn-primary">Save term dates</button>{% endif %}
-                                </form>
+                            <div class="col-md-4">
+                                <label class="form-label" for="{{ holiday_form.holiday_type.id_for_label }}">Type</label>
+                                {{ holiday_form.holiday_type }}
                             </div>
+                            <div class="col-md-2">
+                                <label class="form-label" for="{{ holiday_form.start_date.id_for_label }}">Starts</label>
+                                {{ holiday_form.start_date }}
+                            </div>
+                            <div class="col-md-2">
+                                <label class="form-label" for="{{ holiday_form.end_date.id_for_label }}">Ends</label>
+                                {{ holiday_form.end_date }}
+                            </div>
+                            <div class="col-md-8">
+                                <label class="form-label" for="{{ holiday_form.description.id_for_label }}">Description</label>
+                                {{ holiday_form.description }}
+                            </div>
+                            <div class="col-md-2 d-flex align-items-end">
+                                <div class="form-check mb-2">
+                                    {{ holiday_form.is_active }}
+                                    <label class="form-check-label" for="{{ holiday_form.is_active.id_for_label }}">Active</label>
+                                </div>
+                            </div>
+                            {% if holiday_form.instance.pk %}
+                            <div class="col-md-2 d-flex align-items-end">
+                                <div class="form-check mb-2">
+                                    {{ holiday_form.DELETE }}
+                                    <label class="form-check-label" for="{{ holiday_form.DELETE.id_for_label }}">Delete</label>
+                                </div>
+                            </div>
+                            {% endif %}
                         </div>
-                            <strong>{{ holiday.name }}</strong><br>
-                            <small>{{ holiday.start_date }} – {{ holiday.end_date }}</small>
-                        </div>
-                        <span class="badge bg-primary rounded-pill">{{ holiday.holiday_type|capfirst }}</span>
-                    </li>
-                    {% endfor %}
-                </ul>
-            </div>
-            {% endif %}
+                        {% for field in holiday_form %}{% for error in field.errors %}<div class="text-danger small mt-2">{{ field.label }}: {{ error }}</div>{% endfor %}{% endfor %}
+                    </div>
+                {% empty %}
+                    <div class="alert alert-info">No holidays configured. Use the form to add one.</div>
+                {% endfor %}
+                <button type="submit" name="save_holidays" value="1" class="btn btn-primary">Save holidays</button>
+            </form>
         </div>
     </div>
 </div>

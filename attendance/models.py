@@ -130,7 +130,17 @@ class AttendanceSettings(models.Model):
     # Term-related settings
     enable_term_date_restriction = models.BooleanField(
         default=True,
-        help_text="Restrict attendance marking to configured term dates"
+        help_text="Restrict attendance marking to configured school-session and term dates"
+    )
+    school_session_start_date = models.DateField(
+        null=True,
+        blank=True,
+        help_text="First date of the school's academic session"
+    )
+    school_session_close_date = models.DateField(
+        null=True,
+        blank=True,
+        help_text="Last date of the school's academic session"
     )
     
     # Marking settings

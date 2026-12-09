@@ -5,12 +5,23 @@ from django.contrib import messages
 from django.urls import reverse_lazy
 from django.views.generic import ListView, DetailView, CreateView, UpdateView, DeleteView, TemplateView, FormView
 from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin
+from django.db import transaction
 from django.http import HttpResponseForbidden, JsonResponse
 from datetime import date
 from django.db.models import Count, Q
 from django.utils.decorators import method_decorator
 from .models import AttendanceRecord, AttendanceSession, AttendanceHoliday, AttendanceSettings
-from .forms import AttendanceRecordForm, AttendanceSettingsForm, TermDateFormSet
+from .services import (
+    filter_attendance_records_by_period,
+    get_active_attendance_sessions,
+    get_attendance_report_filter,
+)
+from .forms import (
+    AttendanceHolidayFormSet,
+    AttendanceRecordForm,
+    AttendanceSettingsForm,
+    TermDateFormSet,
+)
 from students.models import Student
 from school_classes.models import SchoolClasses, ClassTeacher, Teacher
 from exams.models import Term
@@ -218,9 +229,24 @@ class TeacherAttendanceMarkView(LoginRequiredMixin, UserPassesTestMixin, Templat
         context['is_holiday'] = holiday is not None
         context['date_allowed'] = True
 
-        if context['term_date_restriction_enabled'] and not context['selected_term']:
+        settings = context['attendance_settings']
+        if settings.enable_term_date_restriction and (
+            (
+                settings.school_session_start_date
+                and selected_date < settings.school_session_start_date
+            )
+            or (
+                settings.school_session_close_date
+                and selected_date > settings.school_session_close_date
+            )
+        ):
             context['date_allowed'] = False
-            context['term_date_message'] = (
+            context['date_restriction_message'] = (
+                'Attendance can only be marked within the configured school session dates.'
+            )
+        elif context['term_date_restriction_enabled'] and not context['selected_term']:
+            context['date_allowed'] = False
+            context['date_restriction_message'] = (
                 'Attendance can only be marked within configured term resumption and closing dates.'
             )
 
@@ -277,6 +303,23 @@ class TeacherAttendanceMarkView(LoginRequiredMixin, UserPassesTestMixin, Templat
                 attendance_date = date.today()
 
             selected_term = get_term_for_date(attendance_date)
+            settings = get_attendance_settings()
+            if settings.enable_term_date_restriction and (
+                (
+                    settings.school_session_start_date
+                    and attendance_date < settings.school_session_start_date
+                )
+                or (
+                    settings.school_session_close_date
+                    and attendance_date > settings.school_session_close_date
+                )
+            ):
+                messages.error(
+                    request,
+                    'Attendance can only be marked within the configured school session dates.',
+                )
+                return redirect('teacher_mark_attendance')
+
             if attendance_terms_configured() and not selected_term:
                 messages.error(request, 'Attendance can only be marked on dates inside configured term resumption and closing dates.')
                 return redirect('teacher_mark_attendance')
@@ -451,14 +494,10 @@ class TeacherAttendanceReportView(LoginRequiredMixin, UserPassesTestMixin, Templ
         classes = SchoolClasses.objects.filter(id__in=assigned_classes)
         context['classes'] = classes
 
-        # Get class if specified
+        period_filter = get_attendance_report_filter(self.request)
+        context.update(period_filter)
         class_id = self.request.GET.get('class_id')
-        start_date = self.request.GET.get('start_date')
-        end_date = self.request.GET.get('end_date')
-
         context['selected_class_id'] = class_id
-        context['start_date'] = start_date
-        context['end_date'] = end_date
 
         if class_id:
             try:
@@ -473,16 +512,25 @@ class TeacherAttendanceReportView(LoginRequiredMixin, UserPassesTestMixin, Templ
 
                 # Calculate attendance stats for each student
                 student_stats = []
+                uses_morning, uses_afternoon = get_active_attendance_sessions()
+                sessions_per_day = int(uses_morning) + int(uses_afternoon)
                 for student in students:
-                    records = AttendanceRecord.objects.filter(
-                        student=student,
-                        school_class=school_class
+                    records = filter_attendance_records_by_period(
+                        AttendanceRecord.objects.filter(
+                            student=student,
+                            school_class=school_class,
+                        ),
+                        period_filter,
                     )
 
                     total_records = records.count()
                     present_days = records.filter(present=True).count()
-                    present_sessions = sum(int(record.morning_present) + int(record.afternoon_present) for record in records)
-                    total_half_sessions = total_records * 2
+                    present_sessions = sum(
+                        int(uses_morning and record.morning_present)
+                        + int(uses_afternoon and record.afternoon_present)
+                        for record in records
+                    )
+                    total_half_sessions = total_records * sessions_per_day
                     absent_sessions = total_half_sessions - present_sessions
                     days_marked = records.values('date').distinct().count()
                     attendance_percentage = (present_sessions / total_half_sessions * 100) if total_half_sessions > 0 else 0
@@ -499,29 +547,31 @@ class TeacherAttendanceReportView(LoginRequiredMixin, UserPassesTestMixin, Templ
 
                 context['student_stats'] = student_stats
 
-                # Generate per-day class attendance report data
-                attendance_filters = {'school_class': school_class}
-                if start_date:
-                    attendance_filters['date__gte'] = start_date
-                if end_date:
-                    attendance_filters['date__lte'] = end_date
-
-                attendance_records = AttendanceRecord.objects.filter(**attendance_filters)
+                attendance_records = filter_attendance_records_by_period(
+                    AttendanceRecord.objects.filter(school_class=school_class),
+                    period_filter,
+                )
                 report_data = []
                 for date_info in attendance_records.values('date').distinct().order_by('date'):
                     day = date_info['date']
                     day_records = attendance_records.filter(date=day)
                     total_students = day_records.count()
-                    present_sessions = sum(record.present_sessions for record in day_records)
-                    absent_sessions = total_students * 2 - present_sessions
+                    present_sessions = sum(
+                        int(uses_morning and record.morning_present)
+                        + int(uses_afternoon and record.afternoon_present)
+                        for record in day_records
+                    )
+                    total_sessions = total_students * sessions_per_day
+                    absent_sessions = total_sessions - present_sessions
                     report_data.append({
                         'date': day,
                         'class_name': str(school_class),
                         'total': total_students,
+                        'total_sessions': total_sessions,
                         'present': present_sessions,
                         'absent': absent_sessions,
                         'late': 0,
-                        'percentage': round((present_sessions / (total_students * 2) * 100) if total_students > 0 else 0, 2)
+                        'percentage': round((present_sessions / total_sessions * 100) if total_sessions > 0 else 0, 2)
                     })
 
                 context['report_data'] = report_data
@@ -543,42 +593,47 @@ class AttendanceReportView(LoginRequiredMixin, UserPassesTestMixin, TemplateView
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         class_id = self.request.GET.get('class_id')
-        start_date = self.request.GET.get('start_date')
-        end_date = self.request.GET.get('end_date')
+        period_filter = get_attendance_report_filter(self.request)
 
         classes = SchoolClasses.objects.all().order_by('class_name')
         context['classes'] = classes
+        context.update(period_filter)
         context['report_title'] = 'Class Attendance Statistics'
         context['selected_class_id'] = class_id
-        context['start_date'] = start_date
-        context['end_date'] = end_date
+        uses_morning, uses_afternoon = get_active_attendance_sessions()
+        sessions_per_day = int(uses_morning) + int(uses_afternoon)
 
         if class_id:
             try:
                 school_class = classes.get(pk=class_id)
                 context['selected_class'] = school_class
 
-                attendance_records = AttendanceRecord.objects.filter(school_class=school_class)
-                if start_date:
-                    attendance_records = attendance_records.filter(date__gte=start_date)
-                if end_date:
-                    attendance_records = attendance_records.filter(date__lte=end_date)
+                attendance_records = filter_attendance_records_by_period(
+                    AttendanceRecord.objects.filter(school_class=school_class),
+                    period_filter,
+                )
 
                 report_data = []
                 for date_info in attendance_records.values('date').distinct().order_by('date'):
                     day = date_info['date']
                     day_records = attendance_records.filter(date=day)
                     total_students = day_records.count()
-                    present_sessions = sum(record.present_sessions for record in day_records)
-                    absent_sessions = total_students * 2 - present_sessions
+                    present_sessions = sum(
+                        int(uses_morning and record.morning_present)
+                        + int(uses_afternoon and record.afternoon_present)
+                        for record in day_records
+                    )
+                    total_sessions = total_students * sessions_per_day
+                    absent_sessions = total_sessions - present_sessions
                     report_data.append({
                         'date': day,
                         'class_name': str(school_class),
                         'total': total_students,
+                        'total_sessions': total_sessions,
                         'present': present_sessions,
                         'absent': absent_sessions,
                         'late': 0,
-                        'percentage': round((present_sessions / (total_students * 2) * 100) if total_students > 0 else 0, 2)
+                        'percentage': round((present_sessions / total_sessions * 100) if total_sessions > 0 else 0, 2)
                     })
 
                 context['report_data'] = report_data
@@ -600,15 +655,15 @@ class AdminStudentAttendanceSettingsView(LoginRequiredMixin, UserPassesTestMixin
         context = super().get_context_data(**kwargs)
         selected_class_id = self.request.GET.get('class_id')
         selected_student_id = self.request.GET.get('student_id')
-        start_date = self.request.GET.get('start_date')
-        end_date = self.request.GET.get('end_date')
+        period_filter = get_attendance_report_filter(self.request)
+        uses_morning, uses_afternoon = get_active_attendance_sessions()
+        sessions_per_day = int(uses_morning) + int(uses_afternoon)
 
         classes = SchoolClasses.objects.all().order_by('class_name')
         context['classes'] = classes
+        context.update(period_filter)
         context['selected_class_id'] = selected_class_id
         context['selected_student_id'] = selected_student_id
-        context['start_date'] = start_date
-        context['end_date'] = end_date
 
         attendance_records = AttendanceRecord.objects.all()
         if selected_class_id and selected_class_id != 'all':
@@ -631,23 +686,29 @@ class AdminStudentAttendanceSettingsView(LoginRequiredMixin, UserPassesTestMixin
             except (Student.DoesNotExist, ValueError):
                 context['student_error'] = 'Selected student not found.'
 
-        if start_date:
-            attendance_records = attendance_records.filter(date__gte=start_date)
-        if end_date:
-            attendance_records = attendance_records.filter(date__lte=end_date)
+        attendance_records = filter_attendance_records_by_period(
+            attendance_records,
+            period_filter,
+        )
 
         if attendance_records.exists():
             total_days = attendance_records.values('date').distinct().count()
             total_students = attendance_records.values('student_id').distinct().count()
-            present_sessions = sum(record.present_sessions for record in attendance_records)
+            present_sessions = sum(
+                int(uses_morning and record.morning_present)
+                + int(uses_afternoon and record.afternoon_present)
+                for record in attendance_records
+            )
+            total_sessions = attendance_records.count() * sessions_per_day
             attendance_percentage = (
-                present_sessions / (total_students * total_days * 2) * 100
-            ) if total_students and total_days else 0
+                present_sessions / total_sessions * 100
+            ) if total_sessions else 0
             context['stats'] = [{
                 'class': 'All classes' if selected_class_id == 'all' else str(context.get('selected_class', 'Class')),
                 'total_days': total_days,
                 'total_students': total_students,
                 'present_sessions': present_sessions,
+                'total_sessions': total_sessions,
                 'attendance_percentage': round(attendance_percentage, 2)
             }]
         else:
@@ -657,14 +718,18 @@ class AdminStudentAttendanceSettingsView(LoginRequiredMixin, UserPassesTestMixin
             student_records = AttendanceRecord.objects.filter(student=context['student'])
             if selected_class_id and selected_class_id != 'all' and context.get('selected_class'):
                 student_records = student_records.filter(school_class=context['selected_class'])
-            if start_date:
-                student_records = student_records.filter(date__gte=start_date)
-            if end_date:
-                student_records = student_records.filter(date__lte=end_date)
+            student_records = filter_attendance_records_by_period(
+                student_records,
+                period_filter,
+            )
 
             total_records = student_records.count()
-            present_sessions = sum(int(record.morning_present) + int(record.afternoon_present) for record in student_records)
-            total_half_sessions = total_records * 2
+            present_sessions = sum(
+                int(uses_morning and record.morning_present)
+                + int(uses_afternoon and record.afternoon_present)
+                for record in student_records
+            )
+            total_half_sessions = total_records * sessions_per_day
             absent_sessions = total_half_sessions - present_sessions
             attendance_percentage = (present_sessions / total_half_sessions * 100) if total_half_sessions > 0 else 0
 
@@ -675,20 +740,25 @@ class AdminStudentAttendanceSettingsView(LoginRequiredMixin, UserPassesTestMixin
                     week_no,
                     {'week': week_no, 'present_sessions': 0, 'absent_sessions': 0, 'days': set()}
                 )
-                week_stat['present_sessions'] += int(record.morning_present) + int(record.afternoon_present)
-                week_stat['absent_sessions'] += 2 - (int(record.morning_present) + int(record.afternoon_present))
+                record_present_sessions = (
+                    int(uses_morning and record.morning_present)
+                    + int(uses_afternoon and record.afternoon_present)
+                )
+                week_stat['present_sessions'] += record_present_sessions
+                week_stat['absent_sessions'] += sessions_per_day - record_present_sessions
                 week_stat['days'].add(record.date)
 
             student_weekly_stats = []
             for week in sorted(weekly_summary):
                 stats = weekly_summary[week]
                 days_count = len(stats['days'])
+                total_week_sessions = days_count * sessions_per_day
                 student_weekly_stats.append({
                     'week': week,
                     'present_sessions': stats['present_sessions'],
                     'absent_sessions': stats['absent_sessions'],
                     'days_marked': days_count,
-                    'attendance_percentage': round((stats['present_sessions'] / (days_count * 2) * 100), 2) if days_count > 0 else 0,
+                    'attendance_percentage': round((stats['present_sessions'] / total_week_sessions * 100), 2) if total_week_sessions > 0 else 0,
                 })
 
             context['student_total_records'] = total_records
@@ -803,18 +873,33 @@ class AttendanceSettingsView(LoginRequiredMixin, UserPassesTestMixin, FormView):
 
     def post(self, request, *args, **kwargs):
         if 'save_term_dates' in request.POST:
-            terms = Term.objects.all().order_by('-academic_year', 'name')
+            terms = Term.objects.for_request(request).order_by('-academic_year', 'name')
             term_forms = TermDateFormSet(
                 request.POST,
                 queryset=terms,
                 prefix='terms',
             )
             if term_forms.is_valid():
-                term_forms.save()
+                with transaction.atomic():
+                    term_forms.save()
                 messages.success(request, 'School term dates saved successfully.')
                 return redirect(self.success_url)
             form = self.get_form()
             return self.render_to_response(self.get_context_data(form=form, term_forms=term_forms))
+        if 'save_holidays' in request.POST:
+            holiday_forms = AttendanceHolidayFormSet(
+                request.POST,
+                queryset=AttendanceHoliday.objects.for_request(request).order_by('-start_date'),
+                prefix='holidays',
+            )
+            if holiday_forms.is_valid():
+                holiday_forms.save()
+                messages.success(request, 'Attendance holidays saved successfully.')
+                return redirect(self.success_url)
+            form = self.get_form()
+            return self.render_to_response(
+                self.get_context_data(form=form, holiday_forms=holiday_forms)
+            )
         return super().post(request, *args, **kwargs)
 
     def get_context_data(self, **kwargs):
@@ -825,8 +910,13 @@ class AttendanceSettingsView(LoginRequiredMixin, UserPassesTestMixin, FormView):
         context['settings'] = settings
         if 'term_forms' not in context:
             context['term_forms'] = TermDateFormSet(
-                queryset=Term.objects.all().order_by('-academic_year', 'name'),
+                queryset=Term.objects.for_request(self.request).order_by('-academic_year', 'name'),
                 prefix='terms',
+            )
+        if 'holiday_forms' not in context:
+            context['holiday_forms'] = AttendanceHolidayFormSet(
+                queryset=AttendanceHoliday.objects.for_request(self.request).order_by('-start_date'),
+                prefix='holidays',
             )
         
         # Get all active and inactive holidays

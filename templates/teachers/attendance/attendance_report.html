@@ -7,7 +7,7 @@
     <div class="d-flex flex-column flex-md-row justify-content-between align-items-start gap-3 mb-4">
         <div>
             <h3 class="mb-1">{{ report_title|default:'Attendance Report' }}</h3>
-            <p class="text-muted mb-0 text-center text-md-start">Compact class attendance summary for A4 printing and quick review.</p>
+            <p class="text-muted mb-0 text-center text-md-start">Choose an academic term first; optional dates narrow the report to part of that term.</p>
         </div>
         <div class="d-flex flex-wrap gap-2 align-items-center">
             <a href="{% url 'teacher_attendance_list' %}" class="btn btn-sm btn-outline-secondary">My Records</a>
@@ -21,7 +21,18 @@
         </div>
         <div class="card-body">
             <form method="get" class="mb-4">
-                <div class="row">
+                <div class="row g-3">
+                    <div class="col-md-4">
+                        <label for="term_id" class="form-label">Academic Term (primary filter)</label>
+                        <select name="term_id" id="term_id" class="form-select">
+                            <option value="">-- Choose a term or use dates --</option>
+                            {% for term in terms %}
+                            <option value="{{ term.pk }}" {% if selected_term_id == term.pk|stringformat:"s" %}selected{% endif %}>
+                                {{ term.display_name }} ({{ term.academic_year }})
+                            </option>
+                            {% endfor %}
+                        </select>
+                    </div>
                     <div class="col-md-4">
                         <label for="class_id" class="form-label">Class</label>
                         <select name="class_id" id="class_id" class="form-select">
@@ -33,17 +44,29 @@
                             {% endfor %}
                         </select>
                     </div>
-                    <div class="col-md-4">
+                    <div class="col-md-2">
                         <label for="start_date" class="form-label">Start Date</label>
                         <input type="date" name="start_date" id="start_date" class="form-control" value="{{ start_date }}">
                     </div>
-                    <div class="col-md-4">
+                    <div class="col-md-2">
                         <label for="end_date" class="form-label">End Date</label>
                         <input type="date" name="end_date" id="end_date" class="form-control" value="{{ end_date }}">
                     </div>
                 </div>
                 <button type="submit" class="btn btn-primary">Generate Report</button>
                 <button type="button" class="btn btn-secondary" onclick="window.print()">Print</button>
+                {% if selected_term %}
+                <div class="alert alert-info mt-3 mb-0">
+                    Primary period: <strong>{{ selected_term.display_name }} ({{ selected_term.academic_year }})</strong>
+                    {% if selected_term.start_date and selected_term.end_date %}
+                        — {{ selected_term.start_date|date:"M d, Y" }} to {{ selected_term.end_date|date:"M d, Y" }}.
+                    {% endif %}
+                    Date fields can only narrow this term.
+                </div>
+                {% endif %}
+                {% if period_filter_error %}
+                <div class="alert alert-warning mt-3 mb-0">{{ period_filter_error }}</div>
+                {% endif %}
             </form>
         </div>
     </div>
@@ -58,6 +81,7 @@
                             <th>Date</th>
                             <th>Class</th>
                             <th>Total Students</th>
+                            <th>Available Sessions</th>
                             <th>Present Sessions</th>
                             <th>Absent Sessions</th>
                             <th>Late</th>
@@ -70,6 +94,7 @@
                             <td>{{ row.date|date:"M d, Y" }}</td>
                             <td>{{ row.class_name }}</td>
                             <td>{{ row.total }}</td>
+                            <td>{{ row.total_sessions }}</td>
                             <td><span class="badge bg-success">{{ row.present }}</span></td>
                             <td><span class="badge bg-danger">{{ row.absent }}</span></td>
                             <td><span class="badge bg-warning">{{ row.late }}</span></td>

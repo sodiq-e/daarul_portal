@@ -622,14 +622,15 @@ class StudentResultsLookupTests(TestCase):
         )
 
         self.assertEqual(card_response.status_code, 200)
-        self.assertEqual(card_response.context['attendance_days_opened'], 2)
-        self.assertEqual(card_response.context['attendance_days_present'], 1)
-        self.assertEqual(card_response.context['attendance_days_absent'], 1)
+        self.assertEqual(card_response.context['attendance_sessions_opened'], 4)
+        self.assertEqual(card_response.context['attendance_sessions_attended'], 2)
+        self.assertEqual(card_response.context['attendance_sessions_absent'], 2)
         self.assertEqual(card_response.context['attendance_percentage'], 50)
         self.assertEqual(card_response.context['report_card_class'], historical_class)
         self.assertContains(card_response, 'Session:</strong> 2025/2026')
         self.assertContains(card_response, 'School Opens:</strong> 01/09/2025')
         self.assertContains(card_response, 'School Closes:</strong> 02/09/2025')
+        self.assertContains(card_response, 'Sessions School Opened')
 
     def test_admin_broadsheet_filters_session_scores_and_decision_column(self):
         self.own_term.start_date = date(2025, 9, 1)
