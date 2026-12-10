@@ -35,6 +35,7 @@
                     <div class="col-md-6">
                         <label for="date" class="form-label">Date</label>
                         <input type="date" name="date" id="date" class="form-control" value="{{ selected_date|date:'Y-m-d' }}">
+                        <div class="form-text">Choose a future date to prepare attendance in advance. Future dates must be within the configured school session and term dates.</div>
                     </div>
                 </div>
                 <button type="submit" class="btn btn-primary mt-3">Load Class</button>

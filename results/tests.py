@@ -514,6 +514,18 @@ class StudentResultsLookupTests(TestCase):
         self.assertTemplateUsed(other_response, 'errors/403.html')
         self.assertContains(other_response, 'Your account is not approved yet.', status_code=403)
 
+    def test_report_card_displays_next_term_resumption_date(self):
+        self.own_term.next_term_begins_date = date(2026, 1, 5)
+        self.own_term.save()
+
+        response = self.client.get(
+            f'/results/student/{self.student.pk}/{self.own_term.pk}/'
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'Next Term Resumption:')
+        self.assertContains(response, '05/01/2026')
+
     def test_historical_session_report_card_uses_historical_class_and_attendance(self):
         historical_class = SchoolClasses.objects.create(class_name='Prep 1', tenant=self.tenant)
         current_class = SchoolClasses.objects.create(class_name='Prep 2', tenant=self.tenant)

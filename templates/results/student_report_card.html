@@ -50,19 +50,8 @@
         display: none !important;
     }
 
-    header {
-        display: block !important;
-        visibility: visible !important;
-        position: static !important;
-        page-break-after: avoid !important;
-    }
-
-    .header-container,
-    .header-left,
-    .header-center {
-        display: block !important;
-        visibility: visible !important;
-        position: static !important;
+    body header {
+        display: none !important;
     }
 
     .header-right,
@@ -82,10 +71,12 @@
         background: transparent !important;
         page-break-inside: auto !important;
         page-break-after: auto !important;
+        page-break-before: avoid !important;
     }
 
-    .report-card-header {
-        display: none !important;
+    #main-content.content {
+        margin: 0 !important;
+        padding: 0 !important;
     }
 
     .report-card h3,
@@ -98,8 +89,27 @@
     .report-card hr {
         page-break-after: avoid !important;
     }
+
+    .container-fluid > .print-watermark {
+        display: none !important;
+    }
 </style>
 <style media="print">
+    @page {
+        size: A4 portrait;
+        margin: 8mm;
+    }
+
+    html,
+    body {
+        margin: 0 !important;
+        padding: 0 !important;
+        min-height: 0 !important;
+        height: auto !important;
+        background: #fff !important;
+        color: #000 !important;
+    }
+
     .report-card .academic-performance-panel {
         min-height: 0 !important;
         height: auto !important;
@@ -129,7 +139,7 @@
     .report-card .academic-performance-panel .academic-performance-table td,
     .report-card .academic-performance-panel .academic-performance-table th {
         padding: 4px 3px !important;
-        font-size: 8.5pt !important;
+        font-size: 9pt !important;
         line-height: 1.15 !important;
         vertical-align: middle !important;
     }
@@ -152,20 +162,116 @@
     .report-card .academic-performance-panel .academic-performance-table tr {
         page-break-inside: avoid !important;
     }
+
+    .report-card,
+    .report-card * {
+        color: #000 !important;
+        box-shadow: none !important;
+        text-shadow: none !important;
+    }
+
+    .report-card {
+        width: 100% !important;
+        max-width: none !important;
+        padding: 0 !important;
+        border: 0 !important;
+        font-size: 10pt !important;
+        line-height: 1.25 !important;
+    }
+
+    .report-card h2 {
+        margin: 0 0 8px !important;
+        font-size: 18pt !important;
+        line-height: 1.15 !important;
+        font-weight: 800 !important;
+    }
+
+    .report-card h3 {
+        margin: 8px 0 5px !important;
+        font-size: 11pt !important;
+        line-height: 1.2 !important;
+        font-weight: 800 !important;
+    }
+
+    .report-card p,
+    .report-card li,
+    .report-card strong,
+    .report-card small {
+        font-size: 10pt !important;
+        line-height: 1.25 !important;
+    }
+
+    .report-card table {
+        margin: 0 0 6px !important;
+    }
+
+    .report-card .academic-performance-table th,
+    .report-card .academic-performance-table td {
+        border: 1px solid #222 !important;
+        color: #000 !important;
+        font-size: 9pt !important;
+        line-height: 1.15 !important;
+        font-weight: 600 !important;
+    }
+
+    .report-card .academic-performance-table th {
+        background: #e6e6e6 !important;
+        font-weight: 800 !important;
+    }
+
+    .report-card .term-summary > div,
+    .report-card .attendance-summary,
+    .report-card .attendance-summary > div > div,
+    .report-card .conduct-grid > div,
+    .report-card .grade-scale-legend > div > div {
+        background: #fff !important;
+        border: 1px solid #333 !important;
+    }
+
+    .report-card .term-summary p,
+    .report-card .attendance-summary p,
+    .report-card .conduct-grid p,
+    .report-card .grade-scale-legend,
+    .report-card .report-footer {
+        color: #000 !important;
+    }
+
+    .report-card .term-summary > div p:nth-child(2) {
+        font-size: 12pt !important;
+        font-weight: 800 !important;
+    }
+
+    .report-card .conduct-grid > div,
+    .report-card .conduct-grid p,
+    .report-card .grade-scale-legend {
+        font-size: 9pt !important;
+    }
+
+    .report-card .principal-comments,
+    .report-card .conduct-grid,
+    .report-card .term-summary,
+    .report-card .attendance-summary,
+    .report-card .grade-scale-legend,
+    .report-card .report-footer {
+        page-break-inside: avoid !important;
+    }
 </style>
 <style>
-    /* Make all report card text bold for better print readability */
-    .report-card, .report-card * {
-        font-weight: 700 !important;
-    }
-    /* Increase base font size for better readability on screen */
     .report-card {
         font-size: 14px !important;
-        line-height: 1.35 !important;
+        line-height: 1.4 !important;
     }
+
+    .report-card h2 {
+        font-size: 26px !important;
+        font-weight: 800 !important;
+    }
+
     .report-card h3 {
         font-size: 16px !important;
+        font-weight: 800 !important;
     }
+
     .report-card table,
     .report-card td,
     .report-card th,
@@ -173,35 +279,13 @@
     .report-card li {
         font-size: 14px !important;
     }
-    /* Ensure small helper text remains slightly smaller but still bold */
+
     .report-card small,
     .report-card .small {
-        font-weight: 600 !important;
         font-size: 13px !important;
     }
 
     @media print {
-        .report-card,
-        .report-card * {
-            font-size: 10pt !important;
-            line-height: 1.2 !important;
-        }
-        .report-card h3 {
-            font-size: 11pt !important;
-        }
-        .report-card table,
-        .report-card td,
-        .report-card th,
-        .report-card p,
-        .report-card li {
-            font-size: 9pt !important;
-        }
-        .report-card small,
-        .report-card .small {
-            font-size: 8pt !important;
-        }
-        .report-card .academic-performance-table th,
-        .report-card .academic-performance-table td { font-size: 8.5pt !important; }
         .report-card .term-summary { gap: 4px !important; margin-bottom: 6px !important; }
         .report-card .term-summary > div { padding: 4px !important; }
         .report-card .term-summary p { margin: 2px 0 !important; }
@@ -256,6 +340,7 @@
                 <p style="margin: 3px 0;"><strong>Term:</strong> {{ term.display_name }}</p>
                 <p style="margin: 3px 0;"><strong>Session:</strong> {{ term.academic_year }}</p>
                 <p style="margin: 3px 0;"><strong>School Closes:</strong> {{ term.end_date|date:'d/m/Y'|default:'N/A' }}</p>
+                <p style="margin: 3px 0;"><strong>Next Term Resumption:</strong> {{ term.next_term_begins_date|date:'d/m/Y'|default:'N/A' }}</p>
             </div>
         </div>
 

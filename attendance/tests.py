@@ -4,10 +4,10 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
 from django.test import RequestFactory, TestCase
 
-from exams.models import Term
+from exams.models import Subject, Term
 from settingsapp.models import Tenant
 from settingsapp.tenant_utils import clear_current_tenant, set_current_tenant
-from school_classes.models import SchoolClasses
+from school_classes.models import ClassTeacher, SchoolClasses, Teacher, TeacherPermission
 from students.models import Student
 
 from .forms import AttendanceHolidayForm, AttendanceSettingsForm
@@ -214,6 +214,79 @@ class AttendanceDateSettingsTests(TestCase):
         self.assertContains(response, 'Available Sessions')
         self.assertContains(response, 'Sep 10, 2026')
         self.assertNotContains(response, 'Dec 20, 2026')
+
+    def test_teacher_can_mark_attendance_for_a_future_inactive_term(self):
+        teacher_user = get_user_model().objects.create_user(
+            username='advance-attendance-teacher',
+            password='secret123',
+        )
+        teacher = Teacher.objects.create(
+            user=teacher_user,
+            employee_id='ADV-ATT-001',
+            is_approved=True,
+        )
+        TeacherPermission.objects.create(
+            teacher=teacher,
+            permission='mark_attendance',
+            is_granted=True,
+        )
+        school_class = SchoolClasses.objects.create(class_name='Advance Class')
+        subject = Subject.objects.create(name='English', code='ADV-ENG')
+        ClassTeacher.objects.create(
+            teacher=teacher,
+            school_class=school_class,
+            subject=subject,
+        )
+        student = Student.objects.create(
+            admission_no='ADV-ATT-STU-001',
+            surname='Future',
+            other_names='Student',
+            student_class=school_class,
+            status='active',
+        )
+        future_date = date(2027, 1, 12)
+        Term.objects.create(
+            name='second',
+            display_name='Second Term',
+            academic_year='2026/2027',
+            start_date=date(2027, 1, 5),
+            end_date=date(2027, 4, 10),
+            is_active=False,
+        )
+        AttendanceSettings.objects.create(
+            pk=1,
+            school_session_start_date=date(2026, 9, 1),
+            school_session_close_date=date(2027, 7, 31),
+        )
+        self.client.force_login(teacher_user)
+
+        page = self.client.get('/attendance/teacher/mark/', {
+            'class_id': school_class.pk,
+            'date': future_date.isoformat(),
+        })
+
+        self.assertEqual(page.status_code, 200)
+        self.assertTrue(page.context['date_allowed'])
+        self.assertContains(page, 'Choose a future date to prepare attendance in advance.')
+
+        response = self.client.post('/attendance/teacher/mark/', {
+            'class_id': school_class.pk,
+            'date': future_date.isoformat(),
+            'day_type': 'school_day',
+            f'student_{student.pk}_morning': 'on',
+            f'student_{student.pk}_afternoon': 'on',
+        })
+
+        self.assertEqual(response.status_code, 302)
+        self.assertTrue(
+            AttendanceRecord.objects.filter(
+                student=student,
+                school_class=school_class,
+                date=future_date,
+                morning_present=True,
+                afternoon_present=True,
+            ).exists()
+        )
 
 
 class CountedAttendanceDayTests(TestCase):

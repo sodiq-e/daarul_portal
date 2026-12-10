@@ -90,9 +90,8 @@ def teacher_has_permission(teacher, permission_code):
 
 
 def get_term_for_date(attendance_date):
-    """Return the configured term for the given date, if any."""
+    """Return the configured term for a date, including upcoming terms."""
     return Term.objects.filter(
-        is_active=True,
         start_date__isnull=False,
         end_date__isnull=False,
         start_date__lte=attendance_date,
@@ -105,7 +104,6 @@ def attendance_terms_configured():
     if not settings.enable_term_date_restriction:
         return False
     return Term.objects.filter(
-        is_active=True,
         start_date__isnull=False,
         end_date__isnull=False
     ).exists()
