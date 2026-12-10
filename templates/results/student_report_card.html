@@ -51,6 +51,76 @@
     }
 
     body header {
+        display: block !important;
+        visibility: visible !important;
+        position: static !important;
+        width: 100% !important;
+        margin: 0 0 6px !important;
+        padding: 4px 0 !important;
+        border-bottom: 2px solid #222 !important;
+        background: #fff !important;
+        color: #000 !important;
+        page-break-after: avoid !important;
+    }
+
+    body header .header-container {
+        display: flex !important;
+        width: 100% !important;
+        min-height: 0 !important;
+        justify-content: center !important;
+        align-items: center !important;
+        gap: 10px !important;
+    }
+
+    body header .header-left {
+        display: flex !important;
+        flex: 0 0 46px !important;
+        align-items: center !important;
+    }
+
+    body header .header-left img {
+        width: auto !important;
+        height: 46px !important;
+        max-width: 60px !important;
+        max-height: 46px !important;
+    }
+
+    body header .header-center {
+        display: flex !important;
+        flex: 1 1 auto !important;
+        width: auto !important;
+        flex-direction: column !important;
+        align-items: center !important;
+        justify-content: center !important;
+        gap: 2px !important;
+        text-align: center !important;
+    }
+
+    body header .header-center,
+    body header .header-center * {
+        color: #000 !important;
+    }
+
+    body header .header-center div:first-child {
+        margin: 0 !important;
+        font-size: 16pt !important;
+        font-weight: 800 !important;
+        line-height: 1.05 !important;
+        letter-spacing: 0.3px !important;
+        text-align: center !important;
+    }
+
+    body header .header-center > div:nth-child(2) {
+        margin: 0 !important;
+        font-size: 8pt !important;
+    }
+
+    body header .header-center .school-contact-info {
+        margin-top: 2px !important;
+        font-size: 7.5pt !important;
+    }
+
+    body header .header-right {
         display: none !important;
     }
 
